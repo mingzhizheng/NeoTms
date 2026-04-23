@@ -1,0 +1,227 @@
+import { Injectable, Logger, NotImplementedException, ServiceUnavailableException } from '@nestjs/common';
+import axios, { AxiosInstance } from 'axios';
+import { AccountsService } from '../../accounts/accounts.service';
+import { CarrierAccount, CarrierCode } from '../../accounts/entities/carrier-account.entity';
+import { FedexCredentials, isFedexCredentials } from '../../../common/types/carrier-credentials.types';
+import { CarrierErrorCode } from '../../../common/types/carrier-error.types';
+import {
+  CarrierAdapter,
+  CreateShipmentRequest,
+  CreateShipmentResult,
+  RateRequest,
+  RateResult,
+  TrackRequest,
+  TrackingEventDto,
+  VoidRequest,
+  VoidResult,
+} from '../carrier.interface';
+import { CarrierErrorMapper } from '../carrier-error.mapper';
+import { OAuth2TokenCache } from '../oauth2-token-cache.service';
+import {
+  FedexRateRequestBody,
+  FedexRateResponse,
+  FedexTokenResponse,
+  FedexPackageLineItem,
+} from './fedex.types';
+
+const DEFAULT_TIMEOUT_MS = 8000;
+
+@Injectable()
+export class FedexAdapter implements CarrierAdapter {
+  readonly code: CarrierCode = 'fedex';
+  private readonly logger = new Logger(FedexAdapter.name);
+  private readonly http: AxiosInstance;
+
+  constructor(
+    private readonly accountsService: AccountsService,
+    private readonly tokenCache: OAuth2TokenCache,
+    private readonly errorMapper: CarrierErrorMapper,
+  ) {
+    const baseURL = process.env.FEDEX_API_BASE ?? 'https://apis-sandbox.fedex.com';
+    const timeout = Number(process.env.CARRIER_HTTP_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS);
+    this.http = axios.create({ baseURL, timeout });
+
+    this.errorMapper.register('fedex', (err) => {
+      const payload = (err as { response?: { data?: { errors?: Array<{ code?: string; message?: string }> } } })
+        ?.response?.data?.errors?.[0];
+      if (!payload?.code) return null;
+      const code = payload.code;
+      if (code.includes('AUTH')) {
+        return { errorCode: CarrierErrorCode.AUTH, errorMessage: payload.message ?? 'FedEx auth error' };
+      }
+      if (code.includes('INVALID') || code.includes('VALIDATION')) {
+        return {
+          errorCode: CarrierErrorCode.INVALID_REQUEST,
+          errorMessage: payload.message ?? 'FedEx validation error',
+        };
+      }
+      if (code.includes('UNAVAILABLE') || code.includes('SYSTEM')) {
+        return {
+          errorCode: CarrierErrorCode.SERVICE_UNAVAILABLE,
+          errorMessage: payload.message ?? 'FedEx unavailable',
+        };
+      }
+      return { errorCode: CarrierErrorCode.UNKNOWN, errorMessage: payload.message ?? code };
+    });
+  }
+
+  private requireCredentials(account: CarrierAccount): FedexCredentials {
+    const creds = this.accountsService.decryptCredentials<unknown>(account);
+    if (!creds || !isFedexCredentials(creds)) {
+      throw new ServiceUnavailableException(
+        `FedEx 账号 ${account.id} 凭据缺失或格式错误（期望 {clientId, clientSecret, accountNumber}）`,
+      );
+    }
+    return creds;
+  }
+
+  private tokenCacheKey(account: CarrierAccount): string {
+    return `fedex:${account.id}`;
+  }
+
+  private async getAccessToken(account: CarrierAccount): Promise<string> {
+    const creds = this.requireCredentials(account);
+    return this.tokenCache.getOrLoad(this.tokenCacheKey(account), async () => {
+      const body = new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: creds.clientId,
+        client_secret: creds.clientSecret,
+      });
+      const res = await this.http.post<FedexTokenResponse>('/oauth/token', body.toString(), {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      });
+      return { token: res.data.access_token, expiresInSeconds: res.data.expires_in };
+    });
+  }
+
+  private buildBody(request: RateRequest, creds: FedexCredentials): FedexRateRequestBody {
+    const item: FedexPackageLineItem = {
+      weight: { units: 'LB', value: request.parcel.weightLb },
+      dimensions: {
+        length: request.parcel.lengthIn,
+        width: request.parcel.widthIn,
+        height: request.parcel.heightIn,
+        units: 'IN',
+      },
+    };
+
+    return {
+      accountNumber: { value: creds.accountNumber },
+      rateRequestControlParameters: { returnTransitTimes: true },
+      requestedShipment: {
+        shipper: {
+          address: {
+            streetLines: [request.fromAddress.street1].filter((s): s is string => Boolean(s)),
+            city: request.fromAddress.city,
+            stateOrProvinceCode: request.fromAddress.state,
+            postalCode: request.fromAddress.postalCode,
+            countryCode: request.fromAddress.country,
+          },
+        },
+        recipient: {
+          address: {
+            streetLines: [request.toAddress.street1].filter((s): s is string => Boolean(s)),
+            city: request.toAddress.city,
+            stateOrProvinceCode: request.toAddress.state,
+            postalCode: request.toAddress.postalCode,
+            countryCode: request.toAddress.country,
+          },
+        },
+        pickupType: 'DROPOFF_AT_FEDEX_LOCATION',
+        rateRequestType: ['ACCOUNT', 'LIST'],
+        requestedPackageLineItems: [item],
+      },
+    };
+  }
+
+  private extractAmount(detail: FedexRateResponse['output']['rateReplyDetails'][number]): {
+    amount: string;
+    currency: string;
+  } | null {
+    const first = detail.ratedShipmentDetails?.[0];
+    if (!first) return null;
+    if (first.shipmentRateDetail?.totalNetCharge) {
+      return {
+        amount: String(first.shipmentRateDetail.totalNetCharge.amount),
+        currency: first.shipmentRateDetail.totalNetCharge.currency,
+      };
+    }
+    if (typeof first.totalNetCharge === 'number') {
+      return { amount: String(first.totalNetCharge), currency: first.currency ?? 'USD' };
+    }
+    if (first.totalNetCharge && typeof first.totalNetCharge === 'object') {
+      return {
+        amount: String(first.totalNetCharge.amount),
+        currency: first.totalNetCharge.currency,
+      };
+    }
+    return null;
+  }
+
+  private extractTransitDays(detail: FedexRateResponse['output']['rateReplyDetails'][number]): number | undefined {
+    const op = detail.operationalDetail;
+    if (!op) return undefined;
+    if (typeof op.commitDays === 'number') return op.commitDays;
+    if (typeof op.transitTime === 'string') {
+      const m: Record<string, number> = {
+        ONE_DAY: 1,
+        TWO_DAYS: 2,
+        THREE_DAYS: 3,
+        FOUR_DAYS: 4,
+        FIVE_DAYS: 5,
+        SIX_DAYS: 6,
+        SEVEN_DAYS: 7,
+      };
+      return m[op.transitTime];
+    }
+    return undefined;
+  }
+
+  async rate(request: RateRequest): Promise<RateResult[]> {
+    const creds = this.requireCredentials(request.account);
+    const token = await this.getAccessToken(request.account);
+
+    const res = await this.http.post<FedexRateResponse>(
+      '/rate/v1/rates/quotes',
+      this.buildBody(request, creds),
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      },
+    );
+
+    const details = res.data.output?.rateReplyDetails ?? [];
+    const results: RateResult[] = [];
+    for (const detail of details) {
+      const money = this.extractAmount(detail);
+      if (!money) {
+        this.logger.debug(`FedEx skipped service ${detail.serviceType} — no rate`);
+        continue;
+      }
+      results.push({
+        carrier: 'fedex',
+        carrierAccountId: request.account.id,
+        serviceCode: detail.serviceType,
+        rateAmount: money.amount,
+        currency: money.currency,
+        deliveryDays: this.extractTransitDays(detail),
+        raw: detail as unknown as Record<string, unknown>,
+      });
+    }
+    return results;
+  }
+
+  async createShipment(_request: CreateShipmentRequest): Promise<CreateShipmentResult> {
+    throw new NotImplementedException('FedEx createShipment — scheduled for Week 3');
+  }
+
+  async track(_request: TrackRequest): Promise<TrackingEventDto[]> {
+    throw new NotImplementedException('FedEx track — scheduled for Week 3');
+  }
+
+  async voidShipment(_request: VoidRequest): Promise<VoidResult> {
+    throw new NotImplementedException('FedEx voidShipment — scheduled for Week 3');
+  }
+}

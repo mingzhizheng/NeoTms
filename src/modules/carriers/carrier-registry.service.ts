@@ -2,17 +2,23 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { CarrierCode } from '../accounts/entities/carrier-account.entity';
 import { CarrierAdapter } from './carrier.interface';
 import { EasyPostAdapter } from './easypost/easypost.adapter';
+import { FedexAdapter } from './fedex/fedex.adapter';
+import { UpsAdapter } from './ups/ups.adapter';
 import { StubAdapter } from './stub.adapter';
 
 @Injectable()
 export class CarrierRegistry {
   private readonly adapters: Record<CarrierCode, CarrierAdapter>;
 
-  constructor(private readonly easypost: EasyPostAdapter) {
+  constructor(
+    private readonly easypost: EasyPostAdapter,
+    private readonly fedex: FedexAdapter,
+    private readonly ups: UpsAdapter,
+  ) {
     this.adapters = {
       easypost: this.easypost,
-      fedex: new StubAdapter('fedex'),
-      ups: new StubAdapter('ups'),
+      fedex: this.fedex,
+      ups: this.ups,
       usps: new StubAdapter('usps'),
     };
   }

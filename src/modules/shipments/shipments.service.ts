@@ -12,8 +12,10 @@ import { CarrierRegistry } from '../carriers/carrier-registry.service';
 import { TrackingEvent } from '../tracking/entities/tracking-event.entity';
 import { CreateShipmentBodyDto } from './dto/create-shipment.dto';
 import { RateShopDto } from './dto/rate-shop.dto';
+import { RatesDto, RatesErrorEntry, RatesResponse } from './dto/rates.dto';
 import { Shipment } from './entities/shipment.entity';
 import { ShipmentQuote } from './entities/shipment-quote.entity';
+import { CarrierErrorMapper } from '../carriers/carrier-error.mapper';
 
 @Injectable()
 export class ShipmentsService {
@@ -28,6 +30,7 @@ export class ShipmentsService {
     private readonly trackingRepo: Repository<TrackingEvent>,
     private readonly accountsService: AccountsService,
     private readonly carrierRegistry: CarrierRegistry,
+    private readonly errorMapper: CarrierErrorMapper,
   ) {}
 
   private async resolveAccount(
@@ -35,13 +38,11 @@ export class ShipmentsService {
     carrierAccountId?: string,
   ): Promise<CarrierAccount> {
     if (carrierAccountId) {
-      const all = await this.accountsService.findAll();
-      const found = all.find(
-        (a) => a.id === carrierAccountId && a.carrier === carrier && a.isActive,
-      );
-      if (!found) {
+      const entity = await this.accountsService.findEntityById(carrierAccountId);
+      if (!entity || entity.carrier !== carrier || !entity.isActive) {
         throw new BadRequestException(`承运商账号 ${carrierAccountId} 不存在或不可用`);
       }
+      return entity;
     }
     const active = await this.accountsService.findActiveByCarrier(carrier);
     if (!active) {
@@ -87,6 +88,91 @@ export class ShipmentsService {
       currency: r.currency,
       deliveryDays: r.deliveryDays,
     }));
+  }
+
+  async ratesMulti(dto: RatesDto): Promise<RatesResponse> {
+    const targetCarriers = dto.carriers?.length
+      ? dto.carriers
+      : this.carrierRegistry.listImplemented();
+
+    type Job = { carrier: CarrierCode; account: CarrierAccount };
+    const jobs: Job[] = [];
+    const errors: RatesErrorEntry[] = [];
+
+    for (const carrier of targetCarriers) {
+      const accounts = await this.accountsService.findAllActiveByCarrier(carrier);
+      if (accounts.length === 0) {
+        errors.push({
+          carrier,
+          errorCode: 'NO_ACCOUNT',
+          errorMessage: `承运商 ${carrier} 无可用账号`,
+        });
+        continue;
+      }
+      for (const account of accounts) {
+        jobs.push({ carrier, account });
+      }
+    }
+
+    const outcomes = await Promise.allSettled(
+      jobs.map(({ carrier, account }) =>
+        this.carrierRegistry
+          .get(carrier)
+          .rate({
+            account,
+            parcel: dto.parcel,
+            fromAddress: dto.fromAddress,
+            toAddress: dto.toAddress,
+          })
+          .then((results) => ({ carrier, account, results })),
+      ),
+    );
+
+    const rates: RatesResponse['rates'] = [];
+    outcomes.forEach((outcome, idx) => {
+      const { carrier, account } = jobs[idx];
+      if (outcome.status === 'fulfilled') {
+        for (const r of outcome.value.results) {
+          rates.push({
+            carrier: r.carrier,
+            carrierAccountId: r.carrierAccountId ?? account.id,
+            serviceCode: r.serviceCode,
+            rateAmount: r.rateAmount,
+            currency: r.currency,
+            deliveryDays: r.deliveryDays,
+          });
+        }
+      } else {
+        const mapped = this.errorMapper.map(carrier, outcome.reason);
+        errors.push({
+          carrier,
+          carrierAccountId: account.id,
+          errorCode: mapped.errorCode,
+          errorMessage: mapped.errorMessage,
+        });
+        this.logger.warn(
+          `ratesMulti: carrier=${carrier} account=${account.id} failed: ${mapped.errorCode} — ${mapped.errorMessage}`,
+        );
+      }
+    });
+
+    rates.sort((a, b) => parseFloat(a.rateAmount) - parseFloat(b.rateAmount));
+
+    await this.quoteRepo.save(
+      rates.map((r) =>
+        this.quoteRepo.create({
+          shipmentId: null,
+          carrier: r.carrier,
+          serviceCode: r.serviceCode,
+          rateAmount: r.rateAmount,
+          currency: r.currency,
+          deliveryDays: r.deliveryDays ?? null,
+          rawPayload: r as unknown as Record<string, unknown>,
+        }),
+      ),
+    );
+
+    return { rates, errors };
   }
 
   async createShipment(dto: CreateShipmentBodyDto) {

@@ -94,8 +94,36 @@ export class AccountsService {
     });
   }
 
+  async findAllActiveByCarrier(carrier: CarrierCode): Promise<CarrierAccount[]> {
+    return this.repo.find({
+      where: { carrier, isActive: true },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  async findEntityById(id: string): Promise<CarrierAccount | null> {
+    return this.repo.findOne({ where: { id } });
+  }
+
   decryptApiKey(account: CarrierAccount): string | null {
     if (!account.apiKeyEncrypted) return null;
     return this.cipher.decrypt(account.apiKeyEncrypted);
+  }
+
+  /**
+   * Decrypt credentials_encrypted as a typed JSON object.
+   * Used by FedEx/UPS adapters whose credentials are `{clientId, clientSecret, ...}`.
+   * Returns null when the account has no credentials stored.
+   */
+  decryptCredentials<T>(account: CarrierAccount): T | null {
+    const raw = this.decryptApiKey(account);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as T;
+    } catch (err) {
+      throw new Error(
+        `Invalid credentials JSON on account ${account.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 }

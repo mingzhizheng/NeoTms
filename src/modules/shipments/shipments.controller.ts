@@ -9,6 +9,7 @@ import {
 import { JwtAuthGuard } from '../../common/auth/jwt.guard';
 import { CreateShipmentBodyDto } from './dto/create-shipment.dto';
 import { RateShopDto } from './dto/rate-shop.dto';
+import { RatesDto } from './dto/rates.dto';
 import { ShipmentsService } from './shipments.service';
 
 @Controller('tms')
@@ -19,6 +20,11 @@ export class ShipmentsController {
   @Post('rate-shop')
   rateShop(@Body() dto: RateShopDto) {
     return this.service.rateShop(dto);
+  }
+
+  @Post('rates')
+  rates(@Body() dto: RatesDto) {
+    return this.service.ratesMulti(dto);
   }
 
   @Post('create-shipment')

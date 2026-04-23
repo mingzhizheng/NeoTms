@@ -1,5 +1,6 @@
 import { CarrierAccount, CarrierCode } from '../accounts/entities/carrier-account.entity';
 import { Address, LabelFormat, ParcelDimensions } from '../shipments/entities/shipment.entity';
+import { CarrierErrorCode } from '../../common/types/carrier-error.types';
 
 export interface RateRequest {
   account: CarrierAccount;
@@ -11,10 +12,13 @@ export interface RateRequest {
 
 export interface RateResult {
   carrier: CarrierCode;
+  carrierAccountId?: string;
   serviceCode: string;
   rateAmount: string;
   currency: string;
   deliveryDays?: number;
+  errorCode?: CarrierErrorCode;
+  errorMessage?: string;
   raw: Record<string, unknown>;
 }
 
