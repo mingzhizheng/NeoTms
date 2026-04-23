@@ -64,6 +64,10 @@ describe('FedexAdapter', () => {
     accountNumber: '740561073',
   };
 
+  beforeAll(() => {
+    nock.disableNetConnect();
+  });
+
   beforeEach(() => {
     process.env.FEDEX_API_BASE = FEDEX_BASE;
     cache = new OAuth2TokenCache();
@@ -74,6 +78,7 @@ describe('FedexAdapter', () => {
   });
 
   afterAll(() => {
+    nock.enableNetConnect();
     nock.restore();
   });
 

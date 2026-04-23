@@ -16,6 +16,7 @@ import { RatesDto, RatesErrorEntry, RatesResponse } from './dto/rates.dto';
 import { Shipment } from './entities/shipment.entity';
 import { ShipmentQuote } from './entities/shipment-quote.entity';
 import { CarrierErrorMapper } from '../carriers/carrier-error.mapper';
+import { CarrierErrorCode } from '../../common/types/carrier-error.types';
 
 @Injectable()
 export class ShipmentsService {
@@ -99,8 +100,14 @@ export class ShipmentsService {
     const jobs: Job[] = [];
     const errors: RatesErrorEntry[] = [];
 
-    for (const carrier of targetCarriers) {
-      const accounts = await this.accountsService.findAllActiveByCarrier(carrier);
+    const accountBuckets = await Promise.all(
+      targetCarriers.map(async (carrier) => ({
+        carrier,
+        accounts: await this.accountsService.findAllActiveByCarrier(carrier),
+      })),
+    );
+
+    for (const { carrier, accounts } of accountBuckets) {
       if (accounts.length === 0) {
         errors.push({
           carrier,
@@ -133,6 +140,16 @@ export class ShipmentsService {
       const { carrier, account } = jobs[idx];
       if (outcome.status === 'fulfilled') {
         for (const r of outcome.value.results) {
+          const numeric = Number(r.rateAmount);
+          if (!Number.isFinite(numeric) || numeric < 0) {
+            errors.push({
+              carrier,
+              carrierAccountId: r.carrierAccountId ?? account.id,
+              errorCode: CarrierErrorCode.INVALID_REQUEST,
+              errorMessage: `承运商返回无效报价 rateAmount=${JSON.stringify(r.rateAmount)} service=${r.serviceCode}`,
+            });
+            continue;
+          }
           rates.push({
             carrier: r.carrier,
             carrierAccountId: r.carrierAccountId ?? account.id,
@@ -156,7 +173,7 @@ export class ShipmentsService {
       }
     });
 
-    rates.sort((a, b) => parseFloat(a.rateAmount) - parseFloat(b.rateAmount));
+    rates.sort((a, b) => Number(a.rateAmount) - Number(b.rateAmount));
 
     await this.quoteRepo.save(
       rates.map((r) =>

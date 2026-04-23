@@ -161,6 +161,38 @@ describe('ShipmentsService.ratesMulti', () => {
     expect(res.errors[0]).toMatchObject({ carrier: 'usps', errorCode: 'NO_ACCOUNT' });
   });
 
+  it('moves non-numeric rateAmount into errors[] instead of sorting NaN', async () => {
+    registry.listImplemented.mockReturnValue(['fedex']);
+    accounts.findAllActiveByCarrier.mockResolvedValue([account('f1', 'fedex')]);
+    registry.get.mockReturnValue({
+      rate: jest.fn().mockResolvedValue([
+        {
+          carrier: 'fedex',
+          carrierAccountId: 'f1',
+          serviceCode: 'GROUND',
+          rateAmount: '10.00',
+          currency: 'USD',
+          raw: {},
+        },
+        {
+          carrier: 'fedex',
+          carrierAccountId: 'f1',
+          serviceCode: 'BROKEN',
+          rateAmount: 'N/A',
+          currency: 'USD',
+          raw: {},
+        },
+      ]),
+    } as never);
+
+    const res = await svc.ratesMulti({ ...baseDto, carriers: ['fedex'] });
+    expect(res.rates).toHaveLength(1);
+    expect(res.rates[0].serviceCode).toBe('GROUND');
+    expect(res.errors).toHaveLength(1);
+    expect(res.errors[0].errorCode).toBe(CarrierErrorCode.INVALID_REQUEST);
+    expect(res.errors[0].errorMessage).toMatch(/N\/A|BROKEN/);
+  });
+
   it('returns partial success when one carrier succeeds and another fails', async () => {
     accounts.findAllActiveByCarrier
       .mockResolvedValueOnce([account('f1', 'fedex')])

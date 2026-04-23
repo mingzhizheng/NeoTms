@@ -51,6 +51,10 @@ describe('UpsAdapter', () => {
   let accounts: AccountsService;
   const creds: UpsCredentials = { clientId: 'UID', clientSecret: 'USEC', accountNumber: 'A1B2C3' };
 
+  beforeAll(() => {
+    nock.disableNetConnect();
+  });
+
   beforeEach(() => {
     process.env.UPS_API_BASE = UPS_BASE;
     cache = new OAuth2TokenCache();
@@ -64,6 +68,7 @@ describe('UpsAdapter', () => {
   });
 
   afterAll(() => {
+    nock.enableNetConnect();
     nock.restore();
   });
 

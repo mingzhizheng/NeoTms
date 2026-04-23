@@ -8,6 +8,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type { CarrierCode } from '../../accounts/entities/carrier-account.entity';
+import { CarrierErrorCode } from '../../../common/types/carrier-error.types';
 import { AddressDto } from './address.dto';
 import { ParcelDto } from './parcel.dto';
 
@@ -38,10 +39,12 @@ export class RatesDto {
   toAddress!: AddressDto;
 }
 
+export type RatesErrorCode = CarrierErrorCode | 'NO_ACCOUNT';
+
 export interface RatesErrorEntry {
   carrier: CarrierCode;
   carrierAccountId?: string;
-  errorCode: string;
+  errorCode: RatesErrorCode;
   errorMessage: string;
 }
 

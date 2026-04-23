@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CredentialCipher } from '../../common/crypto/credential-cipher';
@@ -114,6 +114,8 @@ export class AccountsService {
    * Decrypt credentials_encrypted as a typed JSON object.
    * Used by FedEx/UPS adapters whose credentials are `{clientId, clientSecret, ...}`.
    * Returns null when the account has no credentials stored.
+   * Throws ServiceUnavailableException on malformed JSON so downstream error
+   * mapping surfaces an AUTH-class failure instead of UNKNOWN.
    */
   decryptCredentials<T>(account: CarrierAccount): T | null {
     const raw = this.decryptApiKey(account);
@@ -121,8 +123,8 @@ export class AccountsService {
     try {
       return JSON.parse(raw) as T;
     } catch (err) {
-      throw new Error(
-        `Invalid credentials JSON on account ${account.id}: ${err instanceof Error ? err.message : String(err)}`,
+      throw new ServiceUnavailableException(
+        `承运商账号 ${account.id} 凭据解析失败（非合法 JSON）: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }

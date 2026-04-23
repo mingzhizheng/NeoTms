@@ -31,6 +31,19 @@ describe('CarrierErrorMapper', () => {
     expect(errorCode).toBe(CarrierErrorCode.SERVICE_UNAVAILABLE);
   });
 
+  it('maps HTTP 404 to SERVICE_UNAVAILABLE (not INVALID_REQUEST)', () => {
+    const { errorCode, errorMessage } = mapper.map('ups', axiosError(404));
+    expect(errorCode).toBe(CarrierErrorCode.SERVICE_UNAVAILABLE);
+    expect(errorMessage).toMatch(/404/);
+  });
+
+  it('maps NestJS HttpException with credential keyword to AUTH', async () => {
+    const { ServiceUnavailableException } = await import('@nestjs/common');
+    const err = new ServiceUnavailableException('承运商账号 xxx 凭据解析失败（非合法 JSON）');
+    const { errorCode } = mapper.map('fedex', err);
+    expect(errorCode).toBe(CarrierErrorCode.AUTH);
+  });
+
   it('maps HTTP 400 to INVALID_REQUEST', () => {
     const { errorCode } = mapper.map('fedex', axiosError(400));
     expect(errorCode).toBe(CarrierErrorCode.INVALID_REQUEST);

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { AxiosError } from 'axios';
 import { CarrierCode } from '../accounts/entities/carrier-account.entity';
 import { CarrierErrorCode, CarrierErrorInfo } from '../../common/types/carrier-error.types';
@@ -38,6 +38,26 @@ export class CarrierErrorMapper {
   private mapGeneric(error: unknown): CarrierErrorInfo | null {
     if (!error) return null;
 
+    // NestJS HttpException (e.g. ServiceUnavailableException raised by
+    // AccountsService.decryptCredentials on malformed JSON) carries a
+    // meaningful status and user-facing message — surface it as AUTH
+    // so ops sees "credentials problem" rather than "unknown".
+    if (error instanceof HttpException) {
+      const status = error.getStatus();
+      const msg = error.message;
+      if (status === 503 || /凭据|credential/i.test(msg)) {
+        return { errorCode: CarrierErrorCode.AUTH, errorMessage: msg, httpStatus: status };
+      }
+      return {
+        errorCode:
+          status >= 500
+            ? CarrierErrorCode.SERVICE_UNAVAILABLE
+            : CarrierErrorCode.INVALID_REQUEST,
+        errorMessage: msg,
+        httpStatus: status,
+      };
+    }
+
     const maybeAxios = error as AxiosError & { code?: string };
 
     if (maybeAxios.code === 'ECONNABORTED' || maybeAxios.code === 'ETIMEDOUT') {
@@ -61,6 +81,15 @@ export class CarrierErrorMapper {
           errorCode: CarrierErrorCode.RATE_LIMIT,
           errorMessage: 'Upstream rate limit hit (HTTP 429)',
           httpStatus: status,
+        };
+      }
+      if (status === 404) {
+        // Carrier endpoint gone / path mismatch is closer to "unavailable"
+        // than a caller-side validation error.
+        return {
+          errorCode: CarrierErrorCode.SERVICE_UNAVAILABLE,
+          errorMessage: `Upstream endpoint not found (HTTP 404)`,
+          httpStatus: 404,
         };
       }
       if (status >= 500) {
