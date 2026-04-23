@@ -1,0 +1,23 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AuthModule } from '../../common/auth/auth.module';
+import { AccountsModule } from '../accounts/accounts.module';
+import { CarriersModule } from '../carriers/carriers.module';
+import { TrackingEvent } from '../tracking/entities/tracking-event.entity';
+import { Shipment } from './entities/shipment.entity';
+import { ShipmentQuote } from './entities/shipment-quote.entity';
+import { ShipmentsController } from './shipments.controller';
+import { ShipmentsService } from './shipments.service';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([Shipment, ShipmentQuote, TrackingEvent]),
+    AuthModule,
+    AccountsModule,
+    CarriersModule,
+  ],
+  controllers: [ShipmentsController],
+  providers: [ShipmentsService],
+  exports: [ShipmentsService],
+})
+export class ShipmentsModule {}
