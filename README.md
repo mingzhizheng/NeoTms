@@ -12,6 +12,7 @@
 - ✅ EasyPost 适配器（Phase 1 唯一聚合型承运商，test mode 免费）
 - ✅ **FedEx Rates API v1 直连适配器**（Week 2）
 - ✅ **UPS Rating API v2 直连适配器**（Week 2）
+- ✅ **USPS APIs v3 直连适配器**（Week 3，3 mailClass 并行）
 - ✅ 共享 `OAuth2TokenCache`（in-flight 去重 + 60s 提前续签）
 - ✅ 共享 `CarrierErrorMapper`（统一 error code: AUTH / INVALID_REQUEST / TIMEOUT / RATE_LIMIT / SERVICE_UNAVAILABLE / UNKNOWN）
 - ✅ `/api/accounts` CRUD（credentials 以 AES-256-GCM 加密存储）
@@ -20,9 +21,8 @@
 
 ## Phase 1 未完成（计划内的剩余工作）
 
-- ⏳ USPS 真实适配器（Week 3）
-- ⏳ FedEx/UPS create-shipment + tracking（Week 3）
-- ⏳ NeoPrint Agent（WebSocket ZPL 直推打印机）（Week 3）
+- ⏳ FedEx/UPS/USPS create-shipment + tracking（Week 4）
+- ⏳ NeoPrint Agent（WebSocket ZPL 直推打印机）（Week 4）
 - ⏳ ycwus 端集成（returns 表扩展、UI 按钮、回调接口）（Week 4）
 
 ## 启动
@@ -86,6 +86,7 @@ Week 2 新增了 FedEx Rates v1 和 UPS Rating v2 的直连适配器。两家都
 |--------|------|----------|----------|
 | FedEx | <https://developer.fedex.com/> → Project → "Rates and Transit Times" | 公司名 + 账户号（freight/shipping account） | 1-2 个工作日 |
 | UPS | <https://developer.ups.com/> → App → "Rating API" | 已有 UPS 账号 + 应用名 | 通常即时，最多 1 小时 |
+| USPS | <https://developers.usps.com/> → Apps → "Prices API v3" | Consumer Key + Consumer Secret；可选 EPS account number | 通常即时；生产需要额外审批 |
 
 ### 2. 把凭据录入 NeoTMS
 
@@ -107,7 +108,23 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
     "apiKey":"{\"clientId\":\"YOUR_CID\",\"clientSecret\":\"YOUR_SECRET\",\"accountNumber\":\"A1B2C3\"}",
     "providerType":"direct"
   }'
+
+# USPS — accountNumber 可选。没传会自动 fallback 到 RETAIL priceType（无需 EPS）
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  http://127.0.0.1:3939/api/accounts -d '{
+    "carrier":"usps",
+    "displayName":"USPS TEM",
+    "apiKey":"{\"clientId\":\"YOUR_CID\",\"clientSecret\":\"YOUR_SECRET\",\"accountNumber\":\"900000000\"}",
+    "providerType":"direct",
+    "metadata": { "usps": { "priceType": "COMMERCIAL", "rateIndicator": "DR", "processingCategory": "MACHINABLE" } }
+  }'
 ```
+
+> USPS 业务参数（`priceType` / `rateIndicator` / `processingCategory` /
+> `destinationEntryFacilityType` / `mailingDate`）可通过 `account.metadata.usps` 覆盖默认值。
+> 默认：`COMMERCIAL / DR / MACHINABLE / NONE / today`。
+> `rate()` 内部针对 `GROUND_ADVANTAGE` / `PRIORITY_MAIL` / `PRIORITY_MAIL_EXPRESS` 并行调用
+> `/prices/v3/base-rates/search`；如果 `rate-shop` 的 `serviceCode` 传了上述 mailClass 则仅调用一次。
 
 > `apiKey` 字段收到的字符串会直接加密存入 `credentials_encrypted`，之后
 > 适配器通过 `AccountsService.decryptCredentials<T>()` 反序列化为
@@ -118,7 +135,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   http://127.0.0.1:3939/api/tms/rates -d '{
-    "carriers": ["fedex","ups"],
+    "carriers": ["fedex","ups","usps"],
     "parcel": {"weightLb":5,"lengthIn":10,"widthIn":8,"heightIn":6},
     "fromAddress": {"street1":"123 Main","city":"Memphis","state":"TN","postalCode":"38116","country":"US"},
     "toAddress":   {"street1":"500 Oak","city":"Dallas","state":"TX","postalCode":"75201","country":"US"}
@@ -156,6 +173,7 @@ pnpm test:cov            # 带覆盖率（Week 2 新增模块 ≥92%）
 - `src/modules/carriers/carrier-error.mapper.spec.ts` — 通用 HTTP 状态映射 + 自定义 extractor
 - `src/modules/carriers/fedex/fedex.adapter.spec.ts` — token + rates + FedEx 错误码
 - `src/modules/carriers/ups/ups.adapter.spec.ts` — Basic Auth + rates + UPS 错误码
+- `src/modules/carriers/usps/usps.adapter.spec.ts` — JSON token + 3-mailClass 并行 + RETAIL fallback + metadata override
 - `src/modules/shipments/shipments.service.spec.ts` — ratesMulti 并行、排序、partial success
 
 ## 目录结构

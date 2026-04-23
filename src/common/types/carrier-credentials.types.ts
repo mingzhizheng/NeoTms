@@ -15,7 +15,13 @@ export interface UpsCredentials {
   accountNumber?: string;
 }
 
-export type CarrierCredentials = FedexCredentials | UpsCredentials;
+export interface UspsCredentials {
+  clientId: string;
+  clientSecret: string;
+  accountNumber?: string;
+}
+
+export type CarrierCredentials = FedexCredentials | UpsCredentials | UspsCredentials;
 
 export function isFedexCredentials(value: unknown): value is FedexCredentials {
   if (!value || typeof value !== 'object') return false;
@@ -28,6 +34,12 @@ export function isFedexCredentials(value: unknown): value is FedexCredentials {
 }
 
 export function isUpsCredentials(value: unknown): value is UpsCredentials {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.clientId === 'string' && typeof v.clientSecret === 'string';
+}
+
+export function isUspsCredentials(value: unknown): value is UspsCredentials {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   return typeof v.clientId === 'string' && typeof v.clientSecret === 'string';

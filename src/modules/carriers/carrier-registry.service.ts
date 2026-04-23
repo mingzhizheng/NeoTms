@@ -4,7 +4,7 @@ import { CarrierAdapter } from './carrier.interface';
 import { EasyPostAdapter } from './easypost/easypost.adapter';
 import { FedexAdapter } from './fedex/fedex.adapter';
 import { UpsAdapter } from './ups/ups.adapter';
-import { StubAdapter } from './stub.adapter';
+import { UspsAdapter } from './usps/usps.adapter';
 
 @Injectable()
 export class CarrierRegistry {
@@ -14,12 +14,13 @@ export class CarrierRegistry {
     private readonly easypost: EasyPostAdapter,
     private readonly fedex: FedexAdapter,
     private readonly ups: UpsAdapter,
+    private readonly usps: UspsAdapter,
   ) {
     this.adapters = {
       easypost: this.easypost,
       fedex: this.fedex,
       ups: this.ups,
-      usps: new StubAdapter('usps'),
+      usps: this.usps,
     };
   }
 
@@ -32,8 +33,6 @@ export class CarrierRegistry {
   }
 
   listImplemented(): CarrierCode[] {
-    return (Object.entries(this.adapters) as [CarrierCode, CarrierAdapter][])
-      .filter(([, a]) => !(a instanceof StubAdapter))
-      .map(([code]) => code);
+    return Object.keys(this.adapters) as CarrierCode[];
   }
 }
