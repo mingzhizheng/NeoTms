@@ -3,6 +3,7 @@ import { NeoPrintConfig } from './config';
 
 function cfg(overrides: Partial<NeoPrintConfig> = {}): NeoPrintConfig {
   return {
+    mode: 'local',
     port: 0,
     host: '127.0.0.1',
     token: 't',
@@ -12,6 +13,7 @@ function cfg(overrides: Partial<NeoPrintConfig> = {}): NeoPrintConfig {
     },
     printerTimeoutMs: 1000,
     maxPayloadBytes: 1024,
+    cloud: null,
     ...overrides,
   };
 }

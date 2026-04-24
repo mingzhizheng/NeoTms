@@ -5,8 +5,10 @@ import { AccountsModule } from '../accounts/accounts.module';
 import { CarriersModule } from '../carriers/carriers.module';
 import { TrackingEvent } from '../tracking/entities/tracking-event.entity';
 import { WebhooksModule } from '../webhooks/webhooks.module';
+import { AgentsModule } from '../agents/agents.module';
 import { Shipment } from './entities/shipment.entity';
 import { ShipmentQuote } from './entities/shipment-quote.entity';
+import { ShipmentsAdminController } from './shipments-admin.controller';
 import { ShipmentsController } from './shipments.controller';
 import { ShipmentsService } from './shipments.service';
 
@@ -17,8 +19,9 @@ import { ShipmentsService } from './shipments.service';
     AccountsModule,
     CarriersModule,
     WebhooksModule,
+    AgentsModule,
   ],
-  controllers: [ShipmentsController],
+  controllers: [ShipmentsController, ShipmentsAdminController],
   providers: [ShipmentsService],
   exports: [ShipmentsService],
 })

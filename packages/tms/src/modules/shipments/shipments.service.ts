@@ -340,4 +340,32 @@ export class ShipmentsService {
       refundAmount: result.refundAmount,
     };
   }
+
+  /**
+   * Returns label bytes + format for a shipment. Callers decide what to do
+   * with them (serve to browser, forward to a printer via agent, etc.).
+   * Raw bytes are authoritative; `labelUrl` on the entity may be stale for
+   * carriers that return time-limited presigned URLs.
+   */
+  async getLabel(
+    shipmentId: string,
+  ): Promise<{ data: Buffer; format: string; carrier: string; trackingNo: string | null }> {
+    const shipment = await this.shipmentRepo.findOne({ where: { id: shipmentId } });
+    if (!shipment) throw new NotFoundException(`shipment ${shipmentId} 不存在`);
+    if (!shipment.labelData) {
+      throw new NotFoundException(`shipment ${shipmentId} 无可用 label 数据`);
+    }
+    return {
+      data: shipment.labelData,
+      format: shipment.labelFormat,
+      carrier: shipment.carrier,
+      trackingNo: shipment.trackingNo,
+    };
+  }
+
+  async getShipment(shipmentId: string) {
+    const shipment = await this.shipmentRepo.findOne({ where: { id: shipmentId } });
+    if (!shipment) throw new NotFoundException(`shipment ${shipmentId} 不存在`);
+    return shipment;
+  }
 }

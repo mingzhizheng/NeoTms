@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import configuration from './config/configuration';
 import { CryptoModule } from './common/crypto/crypto.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
+import { AgentsModule } from './modules/agents/agents.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { CarriersModule } from './modules/carriers/carriers.module';
 import { HealthModule } from './modules/health/health.module';
@@ -34,6 +35,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     CryptoModule,
     HealthModule,
     AccountsModule,
+    AgentsModule,
     ApiKeysModule,
     CarriersModule,
     ShipmentsModule,
