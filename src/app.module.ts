@@ -4,9 +4,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import configuration from './config/configuration';
 import { CryptoModule } from './common/crypto/crypto.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
+import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { CarriersModule } from './modules/carriers/carriers.module';
 import { HealthModule } from './modules/health/health.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
+import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
 @Module({
   imports: [
@@ -32,8 +34,10 @@ import { ShipmentsModule } from './modules/shipments/shipments.module';
     CryptoModule,
     HealthModule,
     AccountsModule,
+    ApiKeysModule,
     CarriersModule,
     ShipmentsModule,
+    WebhooksModule,
   ],
 })
 export class AppModule {}

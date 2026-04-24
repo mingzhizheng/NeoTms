@@ -4,6 +4,7 @@ import { AuthModule } from '../../common/auth/auth.module';
 import { AccountsModule } from '../accounts/accounts.module';
 import { CarriersModule } from '../carriers/carriers.module';
 import { TrackingEvent } from '../tracking/entities/tracking-event.entity';
+import { WebhooksModule } from '../webhooks/webhooks.module';
 import { Shipment } from './entities/shipment.entity';
 import { ShipmentQuote } from './entities/shipment-quote.entity';
 import { ShipmentsController } from './shipments.controller';
@@ -15,6 +16,7 @@ import { ShipmentsService } from './shipments.service';
     AuthModule,
     AccountsModule,
     CarriersModule,
+    WebhooksModule,
   ],
   controllers: [ShipmentsController],
   providers: [ShipmentsService],

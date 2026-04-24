@@ -13,7 +13,7 @@ export default () => ({
   },
 
   jwt: {
-    secret: process.env.JWT_SECRET ?? 'wms-secret-key-change-in-production',
+    secret: process.env.JWT_SECRET ?? 'change-me-in-production',
     expiresIn: process.env.JWT_EXPIRES_IN ?? '24h',
   },
 
@@ -21,9 +21,8 @@ export default () => ({
     process.env.CREDENTIAL_ENCRYPTION_KEY ??
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
 
-  ycwus: {
-    baseUrl: process.env.YCWUS_BASE_URL ?? 'http://127.0.0.1:3838',
-    serviceToken: process.env.YCWUS_SERVICE_TOKEN ?? '',
+  webhooks: {
+    timeoutMs: parseInt(process.env.WEBHOOK_TIMEOUT_MS ?? '5000', 10),
   },
 
   carriers: {
@@ -31,20 +30,17 @@ export default () => ({
       apiKey: process.env.EASYPOST_API_KEY ?? '',
       mode: process.env.EASYPOST_MODE ?? 'test',
     },
+    http: {
+      timeoutMs: parseInt(process.env.CARRIER_HTTP_TIMEOUT_MS ?? '8000', 10),
+    },
     fedex: {
-      accountNumber: process.env.FEDEX_ACCOUNT_NUMBER ?? '',
-      apiKey: process.env.FEDEX_API_KEY ?? '',
-      secretKey: process.env.FEDEX_SECRET_KEY ?? '',
-      mode: process.env.FEDEX_MODE ?? 'sandbox',
+      apiBase: process.env.FEDEX_API_BASE ?? 'https://apis-sandbox.fedex.com',
     },
     ups: {
-      clientId: process.env.UPS_CLIENT_ID ?? '',
-      clientSecret: process.env.UPS_CLIENT_SECRET ?? '',
-      accountNumber: process.env.UPS_ACCOUNT_NUMBER ?? '',
-      mode: process.env.UPS_MODE ?? 'sandbox',
+      apiBase: process.env.UPS_API_BASE ?? 'https://wwwcie.ups.com',
     },
     usps: {
-      userId: process.env.USPS_USER_ID ?? '',
+      apiBase: process.env.USPS_API_BASE ?? 'https://apis-tem.usps.com',
       mode: process.env.USPS_MODE ?? 'sandbox',
     },
   },

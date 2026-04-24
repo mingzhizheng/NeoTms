@@ -54,7 +54,7 @@ export class Shipment {
   @Column({ name: 'external_order_id', type: 'varchar', length: 128, nullable: true })
   externalOrderId!: string | null;
 
-  @Column({ name: 'external_system', type: 'varchar', length: 32, default: 'ycwus' })
+  @Column({ name: 'external_system', type: 'varchar', length: 32, default: 'external' })
   externalSystem!: string;
 
   @Column({ type: 'varchar', length: 32 })

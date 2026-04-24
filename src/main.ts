@@ -1,9 +1,18 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { EnvelopeInterceptor } from './common/interceptors/envelope.interceptor';
+
+function parseCorsOrigins(raw: string | undefined): string[] | true {
+  if (!raw || raw.trim() === '*') return true;
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -14,11 +23,9 @@ async function bootstrap() {
   const port = config.get<number>('port') ?? 3939;
 
   app.setGlobalPrefix('api', { exclude: ['health'] });
+
   app.enableCors({
-    origin: [
-      config.get<string>('ycwus.baseUrl') ?? 'http://127.0.0.1:3838',
-      'http://localhost:3838',
-    ],
+    origin: parseCorsOrigins(process.env.CORS_ORIGINS),
     credentials: true,
   });
 
@@ -32,8 +39,32 @@ async function bootstrap() {
   app.useGlobalInterceptors(new EnvelopeInterceptor());
   app.useGlobalFilters(new AllExceptionsFilter());
 
+  // OpenAPI / Swagger — served at /api/docs (and JSON at /api/docs-json)
+  if ((process.env.SWAGGER_ENABLED ?? 'true').toLowerCase() !== 'false') {
+    const docCfg = new DocumentBuilder()
+      .setTitle('NeoTMS API')
+      .setDescription(
+        'Unified shipping API surface for any WMS: rate shopping, label purchase, ' +
+          'tracking, and void across FedEx / UPS / USPS / EasyPost. ' +
+          'Authenticate with either a JWT (header `Authorization: Bearer <jwt>`) or ' +
+          'an API Key (header `X-Api-Key: <key>`). See /docs for per-endpoint schemas.',
+      )
+      .setVersion(process.env.npm_package_version ?? '0.0.1')
+      .addBearerAuth(
+        { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        'jwt',
+      )
+      .addApiKey({ type: 'apiKey', in: 'header', name: 'X-Api-Key' }, 'apiKey')
+      .build();
+    const document = SwaggerModule.createDocument(app, docCfg);
+    SwaggerModule.setup('api/docs', app, document, {
+      swaggerOptions: { persistAuthorization: true },
+    });
+  }
+
   await app.listen(port);
-  console.log(`[neotms] listening on :${port}`);
+  // eslint-disable-next-line no-console
+  console.log(`[neotms] listening on :${port} (docs: /api/docs)`);
 }
 
 bootstrap().catch((err) => {

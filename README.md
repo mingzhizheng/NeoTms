@@ -1,29 +1,35 @@
-# NeoTMS — Phase 1 MVP
+# NeoTMS
 
-多承运商面单生成与追踪服务。对接 ycwus WMS（以及后续任何 WMS），通过 4 个统一 REST 接口屏蔽承运商差异。
+**独立的多承运商运输 API 服务**。任何 WMS / ERP / OMS 都能通过 REST + Webhook
+对接，屏蔽 FedEx / UPS / USPS / EasyPost 之间的 API 差异。
 
-## Phase 1 范围（已完成部分）
+> 📖 **[完整集成指南 → docs/INTEGRATION.md](docs/INTEGRATION.md)**
+> （Node / Python / PHP 客户端示例、webhook 签名验证、API Key 申请流程）
+>
+> 📑 **交互式 OpenAPI**：服务启动后访问 `/api/docs`
 
-- ✅ NestJS + TypeORM + PostgreSQL 脚手架
-- ✅ 5 张核心表（carrier_accounts, carrier_services, shipments, shipment_quotes, tracking_events）
-- ✅ JWT Bearer 鉴权（与 ycwus 共享 `JWT_SECRET`）
-- ✅ 4 个统一接口：`POST /api/tms/rate-shop`、`POST /api/tms/create-shipment`、`GET /api/tms/track/:trackingNo`、`POST /api/tms/void/:trackingNo`
-- ✅ **`POST /api/tms/rates`** 多承运商并行比价（Week 2 新增）
-- ✅ EasyPost 适配器（Phase 1 唯一聚合型承运商，test mode 免费）
-- ✅ **FedEx Rates API v1 直连适配器**（Week 2）
-- ✅ **UPS Rating API v2 直连适配器**（Week 2）
-- ✅ **USPS APIs v3 直连适配器**（Week 3，3 mailClass 并行）
-- ✅ 共享 `OAuth2TokenCache`（in-flight 去重 + 60s 提前续签）
-- ✅ 共享 `CarrierErrorMapper`（统一 error code: AUTH / INVALID_REQUEST / TIMEOUT / RATE_LIMIT / SERVICE_UNAVAILABLE / UNKNOWN）
-- ✅ `/api/accounts` CRUD（credentials 以 AES-256-GCM 加密存储）
-- ✅ 统一响应信封 `{ success, data, error }` + 全局异常过滤器
-- ✅ `/health` 端点检查数据库连接
+## Phase 1 特性
 
-## Phase 1 未完成（计划内的剩余工作）
+### 承运商适配（4 家）
 
-- ⏳ FedEx/UPS/USPS create-shipment + tracking（Week 4）
-- ⏳ NeoPrint Agent（WebSocket ZPL 直推打印机）（Week 4）
-- ⏳ ycwus 端集成（returns 表扩展、UI 按钮、回调接口）（Week 4）
+| Carrier | Rate | Ship | Track | 说明 |
+|---------|------|------|-------|------|
+| FedEx | ✅ Rates v1 | ✅ Ship v1 | ✅ Track v1 | OAuth2 bearer |
+| UPS | ✅ Rating v2409 | ✅ Shipping v2409 | ✅ Tracking v1 | Basic Auth token |
+| USPS | ✅ Prices v3 | ✅ Labels v3 (multipart) | ✅ Tracking v3 | JSON body token + 需 paymentAuthToken 给 labels |
+| EasyPost | ✅ 聚合 | ✅ 聚合 | ✅ 聚合 | test mode 免费 |
+
+### 基础设施
+- `OAuth2TokenCache` — in-flight 去重 + 60s 提前续签
+- `CarrierErrorMapper` — 统一 AUTH / INVALID_REQUEST / TIMEOUT / RATE_LIMIT / SERVICE_UNAVAILABLE / UNKNOWN
+- `POST /api/tms/rates` — 多承运商并行比价，按价格升序，partial success 返回 200
+- AES-256-GCM 加密存储 carrier credentials
+
+### 集成开放层（Week 4 Stage D 新增）
+- 🔑 **API Key 鉴权**（`X-Api-Key` header），与现有 JWT 并行
+- 🪝 **Webhook 订阅**（`POST /api/webhooks`），shipment / tracking 事件 HMAC-SHA256 签名主动回调
+- 📖 **Swagger UI** at `/api/docs`（OpenAPI 3 spec at `/api/docs-json`）
+- 🌐 **CORS 通用配置**（`CORS_ORIGINS` env var）
 
 ## 启动
 
@@ -47,19 +53,22 @@ pnpm start:dev
 
 ## 鉴权
 
-所有 `/api/*` 路由需 `Authorization: Bearer <JWT>`。JWT 必须由 ycwus 的 `JWT_SECRET` 签发（默认读 `process.env.JWT_SECRET`），payload 结构：
+两种模式并行（见 [INTEGRATION.md](docs/INTEGRATION.md) 详解）：
 
+- **JWT**：`Authorization: Bearer <jwt>` — 与共享 `JWT_SECRET` 的调用方对接
+- **API Key**：`X-Api-Key: ntms_...` — 3rd-party WMS，由 admin 通过 `POST /api/api-keys` 颁发
+
+JWT payload 最小要求：
 ```json
-{ "userId": 1, "role": "admin" }
+{ "userId": "string-or-number", "role": "admin" }
 ```
 
-健康检查 `/health` 无需鉴权。
+`/health` + `/api/docs` 无需鉴权。
 
 ## 快速验证
 
 ```bash
-# 用与 ycwus 相同的 secret 生成临时 token
-TOKEN=$(node -e "console.log(require('jsonwebtoken').sign({userId:1,role:'admin'},'wms-secret-key-change-in-production',{expiresIn:'1h'}))")
+TOKEN=$(node -e "console.log(require('jsonwebtoken').sign({userId:1,role:'admin'},process.env.JWT_SECRET || 'change-me-in-production',{expiresIn:'1h'}))")
 
 curl http://127.0.0.1:3939/health
 
@@ -208,4 +217,4 @@ src/
 | W1 | ✅ 脚手架 + accounts CRUD + EasyPost 适配器 |
 | W2 | FedEx + UPS 直连适配器 + NeoPrint Agent |
 | W3 | USPS 适配器 + tracking 事件聚合 |
-| W4 | ycwus schema 扩展 + /returns/:id/ship + ops.html UI |
+| W4 | createShipment + tracking + NeoPrint + 独立系统 API 开放层 |

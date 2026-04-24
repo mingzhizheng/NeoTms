@@ -50,7 +50,7 @@ export class InitPhase1Schema1713830400000 implements MigrationInterface {
       CREATE TABLE "shipments" (
         "id" uuid NOT NULL DEFAULT uuid_generate_v4(),
         "external_order_id" varchar(128),
-        "external_system" varchar(32) NOT NULL DEFAULT 'ycwus',
+        "external_system" varchar(32) NOT NULL DEFAULT 'external',
         "carrier" varchar(32) NOT NULL,
         "service_code" varchar(64) NOT NULL,
         "carrier_account_id" uuid,

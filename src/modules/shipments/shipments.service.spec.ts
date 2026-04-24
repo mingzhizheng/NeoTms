@@ -5,6 +5,7 @@ import { CarrierRegistry } from '../carriers/carrier-registry.service';
 import { CarrierErrorMapper } from '../carriers/carrier-error.mapper';
 import { CarrierErrorCode } from '../../common/types/carrier-error.types';
 import type { CarrierAccount, CarrierCode } from '../accounts/entities/carrier-account.entity';
+import { WebhooksService } from '../webhooks/webhooks.service';
 
 function account(id: string, carrier: CarrierCode): CarrierAccount {
   return {
@@ -53,6 +54,10 @@ describe('ShipmentsService.ratesMulti', () => {
 
     quoteRepoSave = jest.fn().mockResolvedValue(undefined);
 
+    const webhooks = {
+      emit: jest.fn().mockResolvedValue(undefined),
+    } as unknown as WebhooksService;
+
     svc = new ShipmentsService(
       { save: jest.fn(), create: jest.fn(), findOne: jest.fn() } as never,
       { save: quoteRepoSave, create: (x: unknown) => x } as never,
@@ -60,6 +65,7 @@ describe('ShipmentsService.ratesMulti', () => {
       accounts as unknown as AccountsService,
       registry as unknown as CarrierRegistry,
       mapper as unknown as CarrierErrorMapper,
+      webhooks,
     );
   });
 

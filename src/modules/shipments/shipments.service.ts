@@ -17,6 +17,7 @@ import { Shipment } from './entities/shipment.entity';
 import { ShipmentQuote } from './entities/shipment-quote.entity';
 import { CarrierErrorMapper } from '../carriers/carrier-error.mapper';
 import { CarrierErrorCode } from '../../common/types/carrier-error.types';
+import { WebhooksService } from '../webhooks/webhooks.service';
 
 @Injectable()
 export class ShipmentsService {
@@ -32,6 +33,7 @@ export class ShipmentsService {
     private readonly accountsService: AccountsService,
     private readonly carrierRegistry: CarrierRegistry,
     private readonly errorMapper: CarrierErrorMapper,
+    private readonly webhooks: WebhooksService,
   ) {}
 
   private async resolveAccount(
@@ -207,7 +209,7 @@ export class ShipmentsService {
 
     const entity = this.shipmentRepo.create({
       externalOrderId: dto.externalOrderId ?? null,
-      externalSystem: dto.externalSystem ?? 'ycwus',
+      externalSystem: dto.externalSystem ?? 'external',
       carrier: dto.carrier,
       serviceCode: dto.serviceCode,
       carrierAccountId: account.id,
@@ -226,6 +228,22 @@ export class ShipmentsService {
     const saved = await this.shipmentRepo.save(entity);
 
     this.logger.log(`Shipment ${saved.id} created via ${dto.carrier}, tracking=${result.trackingNo}`);
+
+    // Fire shipment.created webhook (fire-and-forget; delivery loop handles retries)
+    this.webhooks
+      .emit('shipment.created', {
+        shipmentId: saved.id,
+        carrier: saved.carrier,
+        serviceCode: saved.serviceCode,
+        trackingNo: saved.trackingNo,
+        externalOrderId: saved.externalOrderId,
+        externalSystem: saved.externalSystem,
+        rateAmount: saved.rateAmount,
+        currency: saved.currency,
+      })
+      .catch((err) =>
+        this.logger.warn(`webhook emit shipment.created failed: ${err?.message ?? err}`),
+      );
 
     return {
       id: saved.id,
@@ -264,6 +282,22 @@ export class ShipmentsService {
           }),
         ),
       );
+
+      this.webhooks
+        .emit('tracking.updated', {
+          shipmentId: shipment.id,
+          trackingNo,
+          carrier: shipment.carrier,
+          events: events.map((e) => ({
+            eventCode: e.eventCode,
+            description: e.description,
+            location: e.location,
+            eventAt: e.eventAt,
+          })),
+        })
+        .catch((err) =>
+          this.logger.warn(`webhook emit tracking.updated failed: ${err?.message ?? err}`),
+        );
     }
 
     return {
