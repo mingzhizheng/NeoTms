@@ -74,3 +74,49 @@ export interface UspsAccountMetadata {
   accountType?: string;
   mailingDate?: string;
 }
+
+// ---------- Domestic Labels v3 ----------
+
+export interface UspsLabelAddress {
+  firstName?: string;
+  lastName?: string;
+  firm?: string;
+  streetAddress: string;
+  secondaryAddress?: string;
+  city: string;
+  state: string;
+  ZIPCode: string;
+  ZIPPlus4?: string;
+}
+
+export interface UspsLabelPackageDescription {
+  mailClass: string;
+  weight: number;
+  length?: number;
+  width?: number;
+  height?: number;
+  processingCategory: string;
+  rateIndicator: string;
+  destinationEntryFacilityType: string;
+  mailingDate: string;
+  extraServices?: number[];
+}
+
+export interface UspsLabelRequest {
+  imageInfo: {
+    imageType: 'PDF' | 'TIFF' | 'SVG' | 'JPG' | 'ZPL203DPI' | 'ZPL300DPI';
+    labelType: '4X6LABEL' | '6X4LABEL' | string;
+  };
+  toAddress: UspsLabelAddress;
+  fromAddress: UspsLabelAddress;
+  packageDescription: UspsLabelPackageDescription;
+}
+
+export interface UspsLabelMetadata {
+  trackingNumber?: string;
+  postageCost?: number;
+  zone?: string;
+  commitment?: { commitmentName?: string; scheduledDeliveryDate?: string };
+  permitHolderName?: string;
+  bannerText?: string;
+}

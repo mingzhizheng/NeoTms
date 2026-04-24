@@ -5,6 +5,17 @@ export class AddressDto {
   @Length(1, 128)
   name!: string;
 
+  /** USPS Labels v3 prefers split firstName/lastName; FedEx/UPS use `name`. */
+  @IsOptional()
+  @IsString()
+  @Length(0, 64)
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 64)
+  lastName?: string;
+
   @IsString()
   @Length(1, 255)
   street1!: string;

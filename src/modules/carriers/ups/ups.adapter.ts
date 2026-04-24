@@ -26,8 +26,12 @@ import {
   UpsRateRequestBody,
   UpsRateResponse,
   UpsRatedShipment,
+  UpsShippingPackageResults,
+  UpsShippingResponse,
+  UpsShippingShipmentRequest,
   UpsTokenResponse,
 } from './ups.types';
+import { Address, LabelFormat } from '../../shipments/entities/shipment.entity';
 
 const DEFAULT_TIMEOUT_MS = 8000;
 
@@ -194,8 +198,118 @@ export class UpsAdapter implements CarrierAdapter {
     return results;
   }
 
-  async createShipment(_request: CreateShipmentRequest): Promise<CreateShipmentResult> {
-    throw new NotImplementedException('UPS createShipment — scheduled for Week 3');
+  private mapLabelImageFormat(format?: LabelFormat): 'ZPL' | 'GIF' | 'EPL' | 'SPL' {
+    if (format === 'PDF' || format === 'PNG') return 'GIF'; // closest browser-renderable
+    return 'ZPL';
+  }
+
+  private firstShippingPackage(
+    res: UpsShippingResponse,
+  ): UpsShippingPackageResults {
+    const pkg = res.ShipmentResponse?.ShipmentResults?.PackageResults;
+    if (!pkg) {
+      throw new ServiceUnavailableException('UPS ship 响应缺少 PackageResults');
+    }
+    return Array.isArray(pkg) ? pkg[0] : pkg;
+  }
+
+  async createShipment(request: CreateShipmentRequest): Promise<CreateShipmentResult> {
+    const creds = this.requireCredentials(request.account);
+    if (!creds.accountNumber) {
+      throw new ServiceUnavailableException(
+        `UPS 账号 ${request.account.id} 缺 accountNumber，无法创建运单`,
+      );
+    }
+    const token = await this.getAccessToken(request.account);
+
+    const body: UpsShippingShipmentRequest = {
+      ShipmentRequest: {
+        Request: {
+          SubVersion: '2409',
+          TransactionReference: { CustomerContext: `neotms-${request.account.id}` },
+        },
+        Shipment: {
+          Description: 'NeoTMS shipment',
+          Shipper: {
+            Name: request.fromAddress.name ?? 'Shipper',
+            ShipperNumber: creds.accountNumber,
+            Address: {
+              AddressLine: request.fromAddress.street1,
+              City: request.fromAddress.city,
+              StateProvinceCode: request.fromAddress.state,
+              PostalCode: request.fromAddress.postalCode,
+              CountryCode: request.fromAddress.country,
+            },
+          },
+          ShipTo: {
+            Name: request.toAddress.name ?? 'Recipient',
+            Address: {
+              AddressLine: request.toAddress.street1,
+              City: request.toAddress.city,
+              StateProvinceCode: request.toAddress.state,
+              PostalCode: request.toAddress.postalCode,
+              CountryCode: request.toAddress.country,
+            },
+          },
+          PaymentInformation: {
+            ShipmentCharge: {
+              Type: '01',
+              BillShipper: { AccountNumber: creds.accountNumber },
+            },
+          },
+          Service: { Code: request.serviceCode },
+          Package: {
+            PackagingType: { Code: '02' },
+            Dimensions: {
+              UnitOfMeasurement: { Code: 'IN' },
+              Length: String(request.parcel.lengthIn),
+              Width: String(request.parcel.widthIn),
+              Height: String(request.parcel.heightIn),
+            },
+            PackageWeight: {
+              UnitOfMeasurement: { Code: 'LBS' },
+              Weight: String(request.parcel.weightLb),
+            },
+          },
+        },
+        LabelSpecification: {
+          LabelImageFormat: { Code: this.mapLabelImageFormat(request.labelFormat) },
+          LabelStockSize: { Height: '6', Width: '4' },
+        },
+      },
+    };
+
+    const res = await this.http.post<UpsShippingResponse>(
+      '/api/shipments/v2409/ship',
+      body,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          transId: `neotms-${Date.now()}`,
+          transactionSrc: 'neotms',
+        },
+      },
+    );
+
+    const pkg = this.firstShippingPackage(res.data);
+    const trackingNo =
+      pkg.TrackingNumber ??
+      res.data.ShipmentResponse?.ShipmentResults?.ShipmentIdentificationNumber ??
+      'UNKNOWN';
+
+    const labelData = pkg.ShippingLabel?.GraphicImage
+      ? Buffer.from(pkg.ShippingLabel.GraphicImage, 'base64')
+      : undefined;
+
+    return {
+      trackingNo,
+      labelFormat: (request.labelFormat ?? 'ZPL') as LabelFormat,
+      labelData,
+      rateAmount: pkg.ShippingCharges?.MonetaryValue,
+      currency: pkg.ShippingCharges?.CurrencyCode,
+      raw: res.data as unknown as Record<string, unknown>,
+    };
   }
 
   async track(_request: TrackRequest): Promise<TrackingEventDto[]> {

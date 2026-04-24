@@ -23,6 +23,9 @@ export type LabelFormat = 'ZPL' | 'PDF' | 'PNG';
 
 export interface Address {
   name: string;
+  /** USPS Labels v3 splits person name into first/last; FedEx/UPS use `name`. */
+  firstName?: string;
+  lastName?: string;
   street1: string;
   street2?: string;
   city: string;

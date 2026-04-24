@@ -18,13 +18,18 @@ import {
 import { CarrierErrorMapper } from '../carrier-error.mapper';
 import { OAuth2TokenCache } from '../oauth2-token-cache.service';
 import {
+  FedexPackageLineItem,
   FedexRateRequestBody,
   FedexRateResponse,
+  FedexShipmentParty,
+  FedexShipmentRequest,
+  FedexShipmentResponse,
   FedexTokenResponse,
-  FedexPackageLineItem,
 } from './fedex.types';
+import { Address, LabelFormat } from '../../shipments/entities/shipment.entity';
 
 const DEFAULT_TIMEOUT_MS = 8000;
+const MAX_LABEL_BYTES = 10 * 1024 * 1024; // 10 MB hard cap on decoded label payload
 
 @Injectable()
 export class FedexAdapter implements CarrierAdapter {
@@ -213,8 +218,105 @@ export class FedexAdapter implements CarrierAdapter {
     return results;
   }
 
-  async createShipment(_request: CreateShipmentRequest): Promise<CreateShipmentResult> {
-    throw new NotImplementedException('FedEx createShipment — scheduled for Week 3');
+  private mapShipmentParty(address: Address): FedexShipmentParty {
+    return {
+      contact: {
+        personName: address.name,
+        phoneNumber: address.phone,
+        emailAddress: address.email,
+      },
+      address: {
+        streetLines: [address.street1, address.street2].filter(
+          (s): s is string => Boolean(s),
+        ),
+        city: address.city,
+        stateOrProvinceCode: address.state,
+        postalCode: address.postalCode,
+        countryCode: address.country,
+      },
+    };
+  }
+
+  private mapImageType(format?: LabelFormat): 'PDF' | 'PNG' | 'ZPLII' {
+    if (format === 'PDF') return 'PDF';
+    if (format === 'PNG') return 'PNG';
+    return 'ZPLII';
+  }
+
+  async createShipment(request: CreateShipmentRequest): Promise<CreateShipmentResult> {
+    const creds = this.requireCredentials(request.account);
+    const token = await this.getAccessToken(request.account);
+
+    const body: FedexShipmentRequest = {
+      labelResponseOptions: 'LABEL',
+      accountNumber: { value: creds.accountNumber },
+      requestedShipment: {
+        shipper: this.mapShipmentParty(request.fromAddress),
+        recipients: [this.mapShipmentParty(request.toAddress)],
+        serviceType: request.serviceCode,
+        packagingType: 'YOUR_PACKAGING',
+        pickupType: 'DROPOFF_AT_FEDEX_LOCATION',
+        shippingChargesPayment: { paymentType: 'SENDER' },
+        labelSpecification: {
+          imageType: this.mapImageType(request.labelFormat),
+          labelStockType: 'STOCK_4X6',
+        },
+        requestedPackageLineItems: [
+          {
+            weight: { units: 'LB', value: request.parcel.weightLb },
+            dimensions: {
+              length: request.parcel.lengthIn,
+              width: request.parcel.widthIn,
+              height: request.parcel.heightIn,
+              units: 'IN',
+            },
+          },
+        ],
+      },
+    };
+
+    const res = await this.http.post<FedexShipmentResponse>(
+      '/ship/v1/shipments',
+      body,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'x-customer-transaction-id': `neotms-${Date.now()}`,
+        },
+      },
+    );
+
+    const tx = res.data.output?.transactionShipments?.[0];
+    const piece = tx?.pieceResponses?.[0];
+    const doc = piece?.packageDocuments?.[0];
+
+    if (!doc?.encodedLabel && !doc?.url) {
+      throw new ServiceUnavailableException(
+        'FedEx ship 响应缺少 encodedLabel 与 url，无法返回标签',
+      );
+    }
+
+    let labelData: Buffer | undefined;
+    if (doc?.encodedLabel) {
+      // Guard against runaway memory if FedEx returns an oversized payload.
+      // Base64 expands ~4/3, so cap on the encoded length is a conservative proxy.
+      if (doc.encodedLabel.length > Math.ceil((MAX_LABEL_BYTES * 4) / 3)) {
+        throw new ServiceUnavailableException(
+          `FedEx 标签字节超过 ${MAX_LABEL_BYTES} 上限（encoded len=${doc.encodedLabel.length}），拒绝加载`,
+        );
+      }
+      labelData = Buffer.from(doc.encodedLabel, 'base64');
+    }
+
+    return {
+      trackingNo:
+        piece?.trackingNumber ?? tx?.masterTrackingNumber ?? 'UNKNOWN',
+      labelFormat: (request.labelFormat ?? 'ZPL') as LabelFormat,
+      labelData,
+      labelUrl: doc?.url,
+      raw: res.data as unknown as Record<string, unknown>,
+    };
   }
 
   async track(_request: TrackRequest): Promise<TrackingEventDto[]> {

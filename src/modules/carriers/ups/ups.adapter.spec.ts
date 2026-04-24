@@ -175,14 +175,82 @@ describe('UpsAdapter', () => {
     expect(mapped.errorCode).toBe('SERVICE_UNAVAILABLE');
   });
 
-  it('createShipment/track/voidShipment all throw NotImplemented', async () => {
-    const req = buildRateRequest() as unknown as Parameters<UpsAdapter['createShipment']>[0];
-    await expect(adapter.createShipment(req)).rejects.toThrow(/Week 3/);
+  it('createShipment returns trackingNo + label Buffer from GraphicImage', async () => {
+    nock(UPS_BASE).post('/security/v1/oauth/token').reply(200, { access_token: 'T', expires_in: '14400' });
+    nock(UPS_BASE)
+      .post('/api/shipments/v2409/ship')
+      .reply(200, {
+        ShipmentResponse: {
+          ShipmentResults: {
+            ShipmentIdentificationNumber: '1Z999AA1012345675',
+            PackageResults: {
+              TrackingNumber: '1Z999AA1012345675',
+              ShippingLabel: {
+                GraphicImage: Buffer.from('FAKE-UPS-LABEL').toString('base64'),
+                ImageFormat: { Code: 'ZPL' },
+              },
+              ShippingCharges: { CurrencyCode: 'USD', MonetaryValue: '15.75' },
+            },
+          },
+        },
+      });
+
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: '03',
+      labelFormat: 'ZPL',
+    } as unknown as Parameters<UpsAdapter['createShipment']>[0];
+    const result = await adapter.createShipment(req);
+    expect(result.trackingNo).toBe('1Z999AA1012345675');
+    expect(result.labelFormat).toBe('ZPL');
+    expect(Buffer.isBuffer(result.labelData)).toBe(true);
+    expect(result.labelData?.toString()).toBe('FAKE-UPS-LABEL');
+    expect(result.rateAmount).toBe('15.75');
+  });
+
+  it('createShipment maps labelFormat=PDF to UPS GIF (closest browser format)', async () => {
+    nock(UPS_BASE).post('/security/v1/oauth/token').reply(200, { access_token: 'T', expires_in: '14400' });
+    let sentBody: { ShipmentRequest?: { LabelSpecification?: { LabelImageFormat?: { Code?: string } } } } | undefined;
+    nock(UPS_BASE)
+      .post('/api/shipments/v2409/ship', (b) => {
+        sentBody = b;
+        return true;
+      })
+      .reply(200, {
+        ShipmentResponse: {
+          ShipmentResults: {
+            PackageResults: { TrackingNumber: 'X', ShippingLabel: { GraphicImage: 'YQ==' } },
+          },
+        },
+      });
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: '03',
+      labelFormat: 'PDF',
+    } as unknown as Parameters<UpsAdapter['createShipment']>[0];
+    await adapter.createShipment(req);
+    expect(sentBody?.ShipmentRequest?.LabelSpecification?.LabelImageFormat?.Code).toBe('GIF');
+  });
+
+  it('createShipment rejects when accountNumber missing', async () => {
+    accounts = {
+      decryptCredentials: jest.fn().mockReturnValue({ clientId: 'x', clientSecret: 'y' }),
+      decryptApiKey: jest.fn(),
+    } as unknown as AccountsService;
+    adapter = new UpsAdapter(accounts, cache, mapper);
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: '03',
+    } as unknown as Parameters<UpsAdapter['createShipment']>[0];
+    await expect(adapter.createShipment(req)).rejects.toThrow(/accountNumber/);
+  });
+
+  it('track and voidShipment still throw NotImplemented (Week 5+)', async () => {
     await expect(
       adapter.track({ account: makeAccount(), trackingNo: 'TRK2' }),
-    ).rejects.toThrow(/Week 3/);
+    ).rejects.toThrow(/Week 3|not implemented/i);
     await expect(
       adapter.voidShipment({ account: makeAccount(), trackingNo: 'TRK2' }),
-    ).rejects.toThrow(/Week 3/);
+    ).rejects.toThrow(/Week 3|not implemented/i);
   });
 });

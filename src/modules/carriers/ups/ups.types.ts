@@ -88,3 +88,49 @@ export interface UpsErrorBody {
     errors?: Array<{ code?: string; message?: string }>;
   };
 }
+
+// ---------- Shipping API v2409 ----------
+
+export interface UpsShippingPaymentInformation {
+  ShipmentCharge: {
+    Type: '01' | '02' | '03';
+    BillShipper: { AccountNumber: string };
+  };
+}
+
+export interface UpsShippingShipmentRequest {
+  ShipmentRequest: {
+    Request?: { SubVersion?: string; TransactionReference?: { CustomerContext?: string } };
+    Shipment: {
+      Description?: string;
+      Shipper: UpsShipperRecipient;
+      ShipTo: UpsShipperRecipient;
+      ShipFrom?: UpsShipperRecipient;
+      PaymentInformation: UpsShippingPaymentInformation;
+      Service: { Code: string; Description?: string };
+      Package: UpsPackage | UpsPackage[];
+    };
+    LabelSpecification: {
+      LabelImageFormat: { Code: 'GIF' | 'ZPL' | 'EPL' | 'SPL' };
+      LabelStockSize?: { Height: string; Width: string };
+    };
+  };
+}
+
+export interface UpsShippingPackageResults {
+  TrackingNumber: string;
+  ShippingLabel?: { GraphicImage?: string; HTMLImage?: string; ImageFormat?: { Code?: string } };
+  BaseServiceCharge?: { CurrencyCode: string; MonetaryValue: string };
+  ServiceOptionsCharges?: { CurrencyCode: string; MonetaryValue: string };
+  ShippingCharges?: { CurrencyCode: string; MonetaryValue: string };
+}
+
+export interface UpsShippingResponse {
+  ShipmentResponse: {
+    Response?: { ResponseStatus?: { Code: string; Description?: string } };
+    ShipmentResults: {
+      ShipmentIdentificationNumber?: string;
+      PackageResults: UpsShippingPackageResults | UpsShippingPackageResults[];
+    };
+  };
+}

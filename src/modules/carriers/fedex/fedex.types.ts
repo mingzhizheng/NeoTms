@@ -94,3 +94,54 @@ export interface FedexErrorBody {
   transactionId?: string;
   errors?: Array<{ code?: string; message?: string }>;
 }
+
+// ---------- Ship API v1 ----------
+
+export interface FedexShipmentParty {
+  contact?: { personName?: string; phoneNumber?: string; emailAddress?: string };
+  address: FedexRateRequestAddress;
+}
+
+export interface FedexShipmentRequest {
+  labelResponseOptions: 'LABEL' | 'URL_ONLY';
+  accountNumber: { value: string };
+  requestedShipment: {
+    shipper: FedexShipmentParty;
+    recipients: FedexShipmentParty[];
+    serviceType: string;
+    packagingType: string;
+    pickupType?: string;
+    shippingChargesPayment: { paymentType: 'SENDER' | 'RECIPIENT' | 'THIRD_PARTY' };
+    labelSpecification: {
+      imageType: 'PDF' | 'PNG' | 'ZPLII';
+      labelStockType: string;
+    };
+    requestedPackageLineItems: FedexPackageLineItem[];
+  };
+}
+
+export interface FedexPackageDocument {
+  contentKey?: string;
+  copiesToPrint?: number;
+  contentType?: string;
+  trackingNumber?: string;
+  url?: string;
+  encodedLabel?: string;
+}
+
+export interface FedexPieceResponse {
+  trackingNumber?: string;
+  packageDocuments?: FedexPackageDocument[];
+}
+
+export interface FedexTransactionShipment {
+  masterTrackingNumber?: string;
+  pieceResponses?: FedexPieceResponse[];
+}
+
+export interface FedexShipmentResponse {
+  transactionId?: string;
+  output: {
+    transactionShipments?: FedexTransactionShipment[];
+  };
+}

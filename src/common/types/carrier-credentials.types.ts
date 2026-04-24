@@ -19,6 +19,12 @@ export interface UspsCredentials {
   clientId: string;
   clientSecret: string;
   accountNumber?: string;
+  /**
+   * USPS labels v3 require a Payment Authorization Token (separate /payments/v3 API).
+   * Phase 1 stores it as a long-lived value in credentials_encrypted; Phase 2 will
+   * refresh it via the payments API like any other OAuth token.
+   */
+  paymentAuthToken?: string;
 }
 
 export type CarrierCredentials = FedexCredentials | UpsCredentials | UspsCredentials;

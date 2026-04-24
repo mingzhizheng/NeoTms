@@ -36,8 +36,14 @@ import {
   UspsAccountMetadata,
   UspsBaseRatesRequest,
   UspsBaseRatesResponse,
+  UspsLabelAddress,
+  UspsLabelMetadata,
+  UspsLabelPackageDescription,
+  UspsLabelRequest,
   UspsTokenResponse,
 } from './usps.types';
+import { parseMultipartLabel } from './multipart-label';
+import { Address, LabelFormat } from '../../shipments/entities/shipment.entity';
 
 const DEFAULT_TIMEOUT_MS = 8000;
 
@@ -311,8 +317,102 @@ export class UspsAdapter implements CarrierAdapter {
     return results;
   }
 
-  async createShipment(_request: CreateShipmentRequest): Promise<CreateShipmentResult> {
-    throw new NotImplementedException('USPS createShipment — scheduled for Week 4');
+  private mapLabelAddress(address: Address): UspsLabelAddress {
+    const splitName = (address.name ?? '').trim().split(/\s+/);
+    const firstName =
+      address.firstName ?? (splitName.length > 1 ? splitName.slice(0, -1).join(' ') : splitName[0] ?? '');
+    const lastName =
+      address.lastName ?? (splitName.length > 1 ? splitName[splitName.length - 1] : '');
+    return {
+      firstName: firstName || undefined,
+      lastName: lastName || undefined,
+      streetAddress: address.street1,
+      secondaryAddress: address.street2,
+      city: address.city,
+      state: address.state ?? '',
+      ZIPCode: address.postalCode,
+    };
+  }
+
+  private mapLabelImageType(format?: LabelFormat): UspsLabelRequest['imageInfo']['imageType'] {
+    if (format === 'PDF') return 'PDF';
+    if (format === 'PNG') return 'JPG'; // closest to PNG that USPS supports
+    return 'ZPL203DPI';
+  }
+
+  private buildLabelPackageDescription(
+    request: CreateShipmentRequest,
+    cfg: ResolvedPricingConfig,
+  ): UspsLabelPackageDescription {
+    // Normalize the caller-provided serviceCode using the same logic as rate()
+    // so "priority_mail" / "priority-mail" work identically across both endpoints.
+    const [normalizedMailClass] = this.resolveMailClasses(request.serviceCode);
+    return {
+      mailClass: normalizedMailClass,
+      weight: request.parcel.weightLb,
+      length: request.parcel.lengthIn,
+      width: request.parcel.widthIn,
+      height: request.parcel.heightIn,
+      processingCategory: cfg.processingCategory,
+      rateIndicator: cfg.rateIndicator,
+      destinationEntryFacilityType: cfg.destinationEntryFacilityType,
+      mailingDate: cfg.mailingDate ?? new Date().toISOString().slice(0, 10),
+    };
+  }
+
+  async createShipment(request: CreateShipmentRequest): Promise<CreateShipmentResult> {
+    const creds = this.requireCredentials(request.account);
+    if (!creds.paymentAuthToken) {
+      throw new ServiceUnavailableException(
+        `USPS 账号 ${request.account.id} 缺 paymentAuthToken — 请先在 /accounts.metadata 录入或通过 USPS payments API 获取`,
+      );
+    }
+    const cfg = this.resolvePricingConfig(creds, request.account);
+    const token = await this.getAccessToken(request.account);
+
+    const body: UspsLabelRequest = {
+      imageInfo: {
+        imageType: this.mapLabelImageType(request.labelFormat),
+        labelType: '4X6LABEL',
+      },
+      toAddress: this.mapLabelAddress(request.toAddress),
+      fromAddress: this.mapLabelAddress(request.fromAddress),
+      packageDescription: this.buildLabelPackageDescription(request, cfg),
+    };
+
+    const res = await this.http.post<ArrayBuffer>('/labels/v3/label', body, {
+      responseType: 'arraybuffer',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Payment-Authorization-Token': creds.paymentAuthToken,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    const contentType =
+      (res.headers['content-type'] as string | undefined) ??
+      (res.headers as unknown as Record<string, string>)['Content-Type'] ??
+      '';
+    let parsed: ReturnType<typeof parseMultipartLabel>;
+    try {
+      parsed = parseMultipartLabel(Buffer.from(res.data as ArrayBuffer), contentType);
+    } catch (err) {
+      // Wrap the raw parser Error into a NestJS exception so the carrier-error
+      // mapper / global filter can surface a stable upstream-failure shape.
+      throw new ServiceUnavailableException(
+        `USPS 标签响应解析失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const metadata = parsed.metadata as UspsLabelMetadata;
+
+    return {
+      trackingNo: metadata.trackingNumber ?? 'UNKNOWN',
+      labelFormat: (request.labelFormat ?? 'ZPL') as LabelFormat,
+      labelData: parsed.labelBytes,
+      rateAmount: metadata.postageCost ? String(metadata.postageCost) : undefined,
+      currency: 'USD',
+      raw: metadata as unknown as Record<string, unknown>,
+    };
   }
 
   async track(_request: TrackRequest): Promise<TrackingEventDto[]> {

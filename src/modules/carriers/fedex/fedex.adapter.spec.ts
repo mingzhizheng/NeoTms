@@ -253,14 +253,70 @@ describe('FedexAdapter', () => {
     expect(extract({ ratedShipmentDetails: [] })).toBeNull();
   });
 
-  it('createShipment/track/voidShipment all throw NotImplemented', async () => {
-    const req = buildRateRequest() as unknown as Parameters<FedexAdapter['createShipment']>[0];
-    await expect(adapter.createShipment(req)).rejects.toThrow(/Week 3/);
+  it('createShipment returns trackingNo + label Buffer when FedEx returns encodedLabel', async () => {
+    nock(FEDEX_BASE)
+      .post('/oauth/token')
+      .reply(200, { access_token: 'TKN', token_type: 'bearer', expires_in: 3600 });
+    nock(FEDEX_BASE)
+      .post('/ship/v1/shipments')
+      .reply(200, {
+        output: {
+          transactionShipments: [
+            {
+              masterTrackingNumber: '794611112233',
+              pieceResponses: [
+                {
+                  trackingNumber: '794611112233',
+                  packageDocuments: [
+                    {
+                      contentType: 'LABEL',
+                      encodedLabel: Buffer.from('FAKE-ZPL-BYTES').toString('base64'),
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: 'FEDEX_GROUND',
+      labelFormat: 'ZPL',
+    } as unknown as Parameters<FedexAdapter['createShipment']>[0];
+
+    const result = await adapter.createShipment(req);
+    expect(result.trackingNo).toBe('794611112233');
+    expect(result.labelFormat).toBe('ZPL');
+    expect(Buffer.isBuffer(result.labelData)).toBe(true);
+    expect(result.labelData?.toString()).toBe('FAKE-ZPL-BYTES');
+  });
+
+  it('createShipment throws when both encodedLabel and url are missing', async () => {
+    nock(FEDEX_BASE)
+      .post('/oauth/token')
+      .reply(200, { access_token: 'TKN', token_type: 'bearer', expires_in: 3600 });
+    nock(FEDEX_BASE)
+      .post('/ship/v1/shipments')
+      .reply(200, {
+        output: {
+          transactionShipments: [{ pieceResponses: [{ packageDocuments: [{}] }] }],
+        },
+      });
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: 'FEDEX_GROUND',
+    } as unknown as Parameters<FedexAdapter['createShipment']>[0];
+    await expect(adapter.createShipment(req)).rejects.toThrow(/encodedLabel/);
+  });
+
+  it('track and voidShipment still throw NotImplemented (Week 5+)', async () => {
     await expect(
       adapter.track({ account: makeAccount(), trackingNo: 'TRK1' }),
-    ).rejects.toThrow(/Week 3/);
+    ).rejects.toThrow(/Week 3|not implemented/i);
     await expect(
       adapter.voidShipment({ account: makeAccount(), trackingNo: 'TRK1' }),
-    ).rejects.toThrow(/Week 3/);
+    ).rejects.toThrow(/Week 3|not implemented/i);
   });
 });

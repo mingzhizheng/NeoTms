@@ -329,14 +329,134 @@ describe('UspsAdapter', () => {
     });
   });
 
-  it('createShipment / track / voidShipment all throw NotImplemented', async () => {
-    const req = buildRateRequest() as unknown as Parameters<UspsAdapter['createShipment']>[0];
-    await expect(adapter.createShipment(req)).rejects.toThrow(/Week 4/);
+  it('createShipment requires paymentAuthToken in credentials', async () => {
+    // Default `creds` from outer beforeEach has no paymentAuthToken
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: 'PRIORITY_MAIL',
+    } as unknown as Parameters<UspsAdapter['createShipment']>[0];
+    await expect(adapter.createShipment(req)).rejects.toThrow(/paymentAuthToken/);
+  });
+
+  it('createShipment parses multipart label response (labelImage + labelMetadata)', async () => {
+    const credsWithPayment = {
+      clientId: 'USPS_CID',
+      clientSecret: 'USPS_SEC',
+      accountNumber: '900000000',
+      paymentAuthToken: 'PAY-TKN',
+    };
+    accounts = {
+      decryptCredentials: jest.fn().mockReturnValue(credsWithPayment),
+      decryptApiKey: jest.fn(),
+    } as unknown as AccountsService;
+    adapter = new UspsAdapter(accounts, cache, mapper);
+
+    stubTokenOnce();
+
+    const boundary = '----nockBoundary';
+    const labelBytes = Buffer.from('FAKE-USPS-ZPL-BYTES', 'utf8');
+    const metadata = JSON.stringify({ trackingNumber: '9405511899560000000001', postageCost: 8.5 });
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\n`),
+      Buffer.from('Content-Disposition: form-data; name="labelImage"; filename="labelImage.zpl"\r\n'),
+      Buffer.from('Content-Type: application/octet-stream\r\n\r\n'),
+      labelBytes,
+      Buffer.from(`\r\n--${boundary}\r\n`),
+      Buffer.from('Content-Disposition: form-data; name="labelMetadata"\r\n'),
+      Buffer.from('Content-Type: application/json\r\n\r\n'),
+      Buffer.from(metadata),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    nock(USPS_BASE)
+      .post('/labels/v3/label')
+      .reply(200, body, { 'content-type': `multipart/form-data; boundary=${boundary}` });
+
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: 'PRIORITY_MAIL',
+      labelFormat: 'ZPL',
+    } as unknown as Parameters<UspsAdapter['createShipment']>[0];
+    const result = await adapter.createShipment(req);
+    expect(result.trackingNo).toBe('9405511899560000000001');
+    expect(Buffer.isBuffer(result.labelData)).toBe(true);
+    expect(result.labelData?.toString()).toBe('FAKE-USPS-ZPL-BYTES');
+    expect(result.rateAmount).toBe('8.5');
+  });
+
+  it('createShipment normalizes serviceCode case/separator like rate() (priority-mail → PRIORITY_MAIL)', async () => {
+    const credsWithPayment = {
+      clientId: 'USPS_CID',
+      clientSecret: 'USPS_SEC',
+      accountNumber: '900000000',
+      paymentAuthToken: 'PAY-TKN',
+    };
+    accounts = {
+      decryptCredentials: jest.fn().mockReturnValue(credsWithPayment),
+      decryptApiKey: jest.fn(),
+    } as unknown as AccountsService;
+    adapter = new UspsAdapter(accounts, cache, mapper);
+
+    stubTokenOnce();
+    const boundary = 'B';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\n`),
+      Buffer.from('Content-Disposition: form-data; name="labelImage"\r\n\r\n'),
+      Buffer.from('L'),
+      Buffer.from(`\r\n--${boundary}\r\n`),
+      Buffer.from('Content-Disposition: form-data; name="labelMetadata"\r\n\r\n'),
+      Buffer.from('{"trackingNumber":"T"}'),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    let sentBody: { packageDescription?: { mailClass?: string } } | undefined;
+    nock(USPS_BASE)
+      .post('/labels/v3/label', (b) => {
+        sentBody = b;
+        return true;
+      })
+      .reply(200, body, { 'content-type': `multipart/form-data; boundary=${boundary}` });
+
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: 'priority-mail',
+    } as unknown as Parameters<UspsAdapter['createShipment']>[0];
+    await adapter.createShipment(req);
+    expect(sentBody?.packageDescription?.mailClass).toBe('PRIORITY_MAIL');
+  });
+
+  it('createShipment wraps multipart parse failure into ServiceUnavailableException', async () => {
+    const credsWithPayment = {
+      clientId: 'USPS_CID',
+      clientSecret: 'USPS_SEC',
+      accountNumber: '900000000',
+      paymentAuthToken: 'PAY-TKN',
+    };
+    accounts = {
+      decryptCredentials: jest.fn().mockReturnValue(credsWithPayment),
+      decryptApiKey: jest.fn(),
+    } as unknown as AccountsService;
+    adapter = new UspsAdapter(accounts, cache, mapper);
+
+    stubTokenOnce();
+    nock(USPS_BASE)
+      .post('/labels/v3/label')
+      .reply(200, Buffer.from('not-multipart-at-all'), {
+        'content-type': 'multipart/form-data', // missing boundary
+      });
+
+    const req = {
+      ...buildRateRequest(),
+      serviceCode: 'PRIORITY_MAIL',
+    } as unknown as Parameters<UspsAdapter['createShipment']>[0];
+    await expect(adapter.createShipment(req)).rejects.toThrow(/标签响应解析失败|no boundary/i);
+  });
+
+  it('track and voidShipment still throw NotImplemented (Week 5+)', async () => {
     await expect(
       adapter.track({ account: makeAccount(), trackingNo: 'T1' }),
-    ).rejects.toThrow(/Week 4/);
+    ).rejects.toThrow(/Week 4|not implemented/i);
     await expect(
       adapter.voidShipment({ account: makeAccount(), trackingNo: 'T1' }),
-    ).rejects.toThrow(/Week 4/);
+    ).rejects.toThrow(/Week 4|not implemented/i);
   });
 });
