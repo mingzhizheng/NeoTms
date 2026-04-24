@@ -41,6 +41,7 @@ import {
   UspsLabelPackageDescription,
   UspsLabelRequest,
   UspsTokenResponse,
+  UspsTrackingResponse,
 } from './usps.types';
 import { parseMultipartLabel } from './multipart-label';
 import { Address, LabelFormat } from '../../shipments/entities/shipment.entity';
@@ -415,8 +416,42 @@ export class UspsAdapter implements CarrierAdapter {
     };
   }
 
-  async track(_request: TrackRequest): Promise<TrackingEventDto[]> {
-    throw new NotImplementedException('USPS track — scheduled for Week 4');
+  async track(request: TrackRequest): Promise<TrackingEventDto[]> {
+    this.requireCredentials(request.account);
+    const token = await this.getAccessToken(request.account);
+
+    const res = await this.http.get<UspsTrackingResponse>(
+      `/tracking/v3/tracking/${encodeURIComponent(request.trackingNo)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      },
+    );
+
+    const events = res.data.trackingEvents ?? [];
+    if (events.length === 0 && res.data.status) {
+      // No event timeline — surface the snapshot status as a single event.
+      return [
+        {
+          eventCode: res.data.status,
+          description: res.data.statusCategory ?? res.data.status,
+          eventAt: new Date(),
+          raw: res.data as unknown as Record<string, unknown>,
+        },
+      ];
+    }
+
+    return events.map((evt) => ({
+      eventCode: evt.eventType ?? 'UNKNOWN',
+      description: evt.eventType ?? '',
+      location: [evt.eventCity, evt.eventState, evt.eventCountry]
+        .filter(Boolean)
+        .join(', ') || undefined,
+      eventAt: evt.eventTimestamp ? new Date(evt.eventTimestamp) : new Date(),
+      raw: evt as unknown as Record<string, unknown>,
+    }));
   }
 
   async voidShipment(_request: VoidRequest): Promise<VoidResult> {

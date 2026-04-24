@@ -120,3 +120,21 @@ export interface UspsLabelMetadata {
   permitHolderName?: string;
   bannerText?: string;
 }
+
+// ---------- Tracking v3 ----------
+
+export interface UspsTrackingEvent {
+  eventType?: string;
+  eventTimestamp?: string; // ISO 8601
+  eventCity?: string;
+  eventState?: string;
+  eventCountry?: string;
+  eventZIP?: string;
+}
+
+export interface UspsTrackingResponse {
+  trackingNumber?: string;
+  status?: string;
+  statusCategory?: string;
+  trackingEvents?: UspsTrackingEvent[];
+}

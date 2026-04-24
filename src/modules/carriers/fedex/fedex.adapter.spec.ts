@@ -311,10 +311,80 @@ describe('FedexAdapter', () => {
     await expect(adapter.createShipment(req)).rejects.toThrow(/encodedLabel/);
   });
 
-  it('track and voidShipment still throw NotImplemented (Week 5+)', async () => {
-    await expect(
-      adapter.track({ account: makeAccount(), trackingNo: 'TRK1' }),
-    ).rejects.toThrow(/Week 3|not implemented/i);
+  it('track returns scanEvents mapped to TrackingEventDto[]', async () => {
+    nock(FEDEX_BASE)
+      .post('/oauth/token')
+      .reply(200, { access_token: 'TKN', token_type: 'bearer', expires_in: 3600 });
+    nock(FEDEX_BASE)
+      .post('/track/v1/trackingnumbers')
+      .reply(200, {
+        output: {
+          completeTrackResults: [
+            {
+              trackingNumber: 'TRK1',
+              trackResults: [
+                {
+                  scanEvents: [
+                    {
+                      date: '2026-04-23T12:34:56-05:00',
+                      eventType: 'PU',
+                      eventDescription: 'Picked up',
+                      scanLocation: { city: 'Memphis', stateOrProvinceCode: 'TN', countryCode: 'US' },
+                    },
+                    {
+                      date: '2026-04-24T08:00:00-05:00',
+                      eventType: 'IT',
+                      eventDescription: 'In transit',
+                      scanLocation: { city: 'Dallas', stateOrProvinceCode: 'TX', countryCode: 'US' },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+    const events = await adapter.track({ account: makeAccount(), trackingNo: 'TRK1' });
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      eventCode: 'PU',
+      description: 'Picked up',
+      location: 'Memphis, TN, US',
+    });
+    expect(events[0].eventAt).toBeInstanceOf(Date);
+  });
+
+  it('track falls back to latestStatusDetail when no scanEvents present', async () => {
+    nock(FEDEX_BASE)
+      .post('/oauth/token')
+      .reply(200, { access_token: 'TKN', token_type: 'bearer', expires_in: 3600 });
+    nock(FEDEX_BASE)
+      .post('/track/v1/trackingnumbers')
+      .reply(200, {
+        output: {
+          completeTrackResults: [
+            {
+              trackResults: [
+                {
+                  latestStatusDetail: {
+                    code: 'DL',
+                    description: 'Delivered',
+                    scanLocation: { city: 'Dallas', stateOrProvinceCode: 'TX', countryCode: 'US' },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+    const events = await adapter.track({ account: makeAccount(), trackingNo: 'TRK1' });
+    expect(events).toHaveLength(1);
+    expect(events[0].eventCode).toBe('DL');
+  });
+
+  it('voidShipment still throws NotImplemented (Week 5+)', async () => {
     await expect(
       adapter.voidShipment({ account: makeAccount(), trackingNo: 'TRK1' }),
     ).rejects.toThrow(/Week 3|not implemented/i);

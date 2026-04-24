@@ -134,3 +134,39 @@ export interface UpsShippingResponse {
     };
   };
 }
+
+// ---------- Tracking API v1 ----------
+
+export interface UpsTrackingActivity {
+  date?: string; // YYYYMMDD
+  time?: string; // HHMMSS
+  gmtDate?: string;
+  gmtTime?: string;
+  gmtOffset?: string;
+  status?: { code?: string; description?: string; statusCode?: string; type?: string };
+  location?: {
+    address?: {
+      city?: string;
+      stateProvince?: string;
+      country?: string;
+      postalCode?: string;
+    };
+    slic?: string;
+  };
+}
+
+export interface UpsTrackingPackage {
+  trackingNumber?: string;
+  activity?: UpsTrackingActivity[];
+}
+
+export interface UpsTrackingShipment {
+  package?: UpsTrackingPackage[];
+  shipperNumber?: string;
+}
+
+export interface UpsTrackingResponse {
+  trackResponse: {
+    shipment?: UpsTrackingShipment[];
+  };
+}

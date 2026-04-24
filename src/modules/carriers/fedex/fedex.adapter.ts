@@ -21,10 +21,13 @@ import {
   FedexPackageLineItem,
   FedexRateRequestBody,
   FedexRateResponse,
+  FedexScanEvent,
   FedexShipmentParty,
   FedexShipmentRequest,
   FedexShipmentResponse,
   FedexTokenResponse,
+  FedexTrackRequestBody,
+  FedexTrackResponse,
 } from './fedex.types';
 import { Address, LabelFormat } from '../../shipments/entities/shipment.entity';
 
@@ -319,8 +322,62 @@ export class FedexAdapter implements CarrierAdapter {
     };
   }
 
-  async track(_request: TrackRequest): Promise<TrackingEventDto[]> {
-    throw new NotImplementedException('FedEx track — scheduled for Week 3');
+  private formatScanLocation(loc?: FedexScanEvent['scanLocation']): string | undefined {
+    if (!loc) return undefined;
+    const parts = [loc.city, loc.stateOrProvinceCode, loc.countryCode].filter(Boolean);
+    return parts.length ? parts.join(', ') : undefined;
+  }
+
+  async track(request: TrackRequest): Promise<TrackingEventDto[]> {
+    this.requireCredentials(request.account);
+    const token = await this.getAccessToken(request.account);
+
+    const body: FedexTrackRequestBody = {
+      includeDetailedScans: true,
+      trackingInfo: [{ trackingNumberInfo: { trackingNumber: request.trackingNo } }],
+    };
+
+    const res = await this.http.post<FedexTrackResponse>(
+      '/track/v1/trackingnumbers',
+      body,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'x-locale': 'en_US',
+        },
+      },
+    );
+
+    const result = res.data.output?.completeTrackResults?.[0]?.trackResults?.[0];
+    if (!result) return [];
+
+    const events: TrackingEventDto[] = [];
+    const scans = result.scanEvents ?? [];
+    for (const scan of scans) {
+      events.push({
+        eventCode: scan.eventType ?? scan.eventDescription ?? 'UNKNOWN',
+        description: scan.eventDescription ?? scan.eventType ?? '',
+        location: this.formatScanLocation(scan.scanLocation),
+        eventAt: scan.date ? new Date(scan.date) : new Date(),
+        raw: scan as unknown as Record<string, unknown>,
+      });
+    }
+
+    // If no detailed scans returned, surface latestStatusDetail as a single event
+    // so callers see at least the current status.
+    if (events.length === 0 && result.latestStatusDetail) {
+      const s = result.latestStatusDetail;
+      events.push({
+        eventCode: s.code ?? s.derivedCode ?? 'UNKNOWN',
+        description: s.description ?? '',
+        location: this.formatScanLocation(s.scanLocation),
+        eventAt: new Date(),
+        raw: s as unknown as Record<string, unknown>,
+      });
+    }
+
+    return events;
   }
 
   async voidShipment(_request: VoidRequest): Promise<VoidResult> {

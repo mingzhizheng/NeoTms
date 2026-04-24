@@ -451,10 +451,54 @@ describe('UspsAdapter', () => {
     await expect(adapter.createShipment(req)).rejects.toThrow(/标签响应解析失败|no boundary/i);
   });
 
-  it('track and voidShipment still throw NotImplemented (Week 5+)', async () => {
-    await expect(
-      adapter.track({ account: makeAccount(), trackingNo: 'T1' }),
-    ).rejects.toThrow(/Week 4|not implemented/i);
+  it('track maps trackingEvents[] from USPS v3 response', async () => {
+    stubTokenOnce();
+    nock(USPS_BASE)
+      .get('/tracking/v3/tracking/9400111899560000000001')
+      .reply(200, {
+        trackingNumber: '9400111899560000000001',
+        status: 'IN_TRANSIT',
+        trackingEvents: [
+          {
+            eventType: 'ARRIVAL_AT_USPS_FACILITY',
+            eventTimestamp: '2026-04-23T14:00:00Z',
+            eventCity: 'Memphis',
+            eventState: 'TN',
+            eventCountry: 'US',
+          },
+          {
+            eventType: 'OUT_FOR_DELIVERY',
+            eventTimestamp: '2026-04-24T08:30:00Z',
+            eventCity: 'Dallas',
+            eventState: 'TX',
+            eventCountry: 'US',
+          },
+        ],
+      });
+
+    const events = await adapter.track({ account: makeAccount(), trackingNo: '9400111899560000000001' });
+    expect(events).toHaveLength(2);
+    expect(events[0].eventCode).toBe('ARRIVAL_AT_USPS_FACILITY');
+    expect(events[0].location).toBe('Memphis, TN, US');
+    expect(events[1].eventAt.toISOString()).toBe('2026-04-24T08:30:00.000Z');
+  });
+
+  it('track surfaces snapshot status when no trackingEvents present', async () => {
+    stubTokenOnce();
+    nock(USPS_BASE)
+      .get('/tracking/v3/tracking/EMPTY')
+      .reply(200, {
+        trackingNumber: 'EMPTY',
+        status: 'PENDING',
+        statusCategory: 'AWAITING_PICKUP',
+      });
+    const events = await adapter.track({ account: makeAccount(), trackingNo: 'EMPTY' });
+    expect(events).toHaveLength(1);
+    expect(events[0].eventCode).toBe('PENDING');
+    expect(events[0].description).toBe('AWAITING_PICKUP');
+  });
+
+  it('voidShipment still throws NotImplemented (Week 5+)', async () => {
     await expect(
       adapter.voidShipment({ account: makeAccount(), trackingNo: 'T1' }),
     ).rejects.toThrow(/Week 4|not implemented/i);

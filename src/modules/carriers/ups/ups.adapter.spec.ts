@@ -245,10 +245,53 @@ describe('UpsAdapter', () => {
     await expect(adapter.createShipment(req)).rejects.toThrow(/accountNumber/);
   });
 
-  it('track and voidShipment still throw NotImplemented (Week 5+)', async () => {
-    await expect(
-      adapter.track({ account: makeAccount(), trackingNo: 'TRK2' }),
-    ).rejects.toThrow(/Week 3|not implemented/i);
+  it('track converts UPS YYYYMMDD/HHMMSS activities into TrackingEventDto[]', async () => {
+    nock(UPS_BASE).post('/security/v1/oauth/token').reply(200, { access_token: 'T', expires_in: '14400' });
+    nock(UPS_BASE)
+      .get('/api/track/v1/details/1Z999AA1012345675')
+      .reply(200, {
+        trackResponse: {
+          shipment: [
+            {
+              package: [
+                {
+                  trackingNumber: '1Z999AA1012345675',
+                  activity: [
+                    {
+                      gmtDate: '20260424',
+                      gmtTime: '143015',
+                      status: { code: 'I', description: 'In Transit', type: 'I' },
+                      location: { address: { city: 'Louisville', stateProvince: 'KY', country: 'US' } },
+                    },
+                    {
+                      date: '20260423',
+                      time: '081200',
+                      status: { code: 'M', description: 'Manifest Pickup' },
+                      location: { address: { city: 'Atlanta', stateProvince: 'GA', country: 'US' } },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+    const events = await adapter.track({ account: makeAccount(), trackingNo: '1Z999AA1012345675' });
+    expect(events).toHaveLength(2);
+    expect(events[0].eventCode).toBe('I');
+    expect(events[0].location).toBe('Louisville, KY, US');
+    expect(events[0].eventAt.toISOString()).toBe('2026-04-24T14:30:15.000Z');
+  });
+
+  it('track returns empty array when activity list is missing', async () => {
+    nock(UPS_BASE).post('/security/v1/oauth/token').reply(200, { access_token: 'T', expires_in: '14400' });
+    nock(UPS_BASE).get('/api/track/v1/details/EMPTY').reply(200, { trackResponse: { shipment: [] } });
+    const events = await adapter.track({ account: makeAccount(), trackingNo: 'EMPTY' });
+    expect(events).toEqual([]);
+  });
+
+  it('voidShipment still throws NotImplemented (Week 5+)', async () => {
     await expect(
       adapter.voidShipment({ account: makeAccount(), trackingNo: 'TRK2' }),
     ).rejects.toThrow(/Week 3|not implemented/i);

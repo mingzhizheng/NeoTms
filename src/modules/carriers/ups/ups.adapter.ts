@@ -30,6 +30,8 @@ import {
   UpsShippingResponse,
   UpsShippingShipmentRequest,
   UpsTokenResponse,
+  UpsTrackingActivity,
+  UpsTrackingResponse,
 } from './ups.types';
 import { Address, LabelFormat } from '../../shipments/entities/shipment.entity';
 
@@ -312,8 +314,48 @@ export class UpsAdapter implements CarrierAdapter {
     };
   }
 
-  async track(_request: TrackRequest): Promise<TrackingEventDto[]> {
-    throw new NotImplementedException('UPS track — scheduled for Week 3');
+  /** Convert UPS YYYYMMDD + HHMMSS timestamps into Date (UTC if gmt fields present). */
+  private parseUpsActivityDate(act: UpsTrackingActivity): Date {
+    const date = act.gmtDate ?? act.date ?? '';
+    const time = act.gmtTime ?? act.time ?? '000000';
+    if (!/^\d{8}$/.test(date) || !/^\d{6}$/.test(time)) return new Date();
+    const iso = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)}${act.gmtDate ? 'Z' : ''}`;
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? new Date() : d;
+  }
+
+  async track(request: TrackRequest): Promise<TrackingEventDto[]> {
+    this.requireCredentials(request.account);
+    const token = await this.getAccessToken(request.account);
+
+    const res = await this.http.get<UpsTrackingResponse>(
+      `/api/track/v1/details/${encodeURIComponent(request.trackingNo)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          transId: `neotms-${Date.now()}`,
+          transactionSrc: 'neotms',
+        },
+      },
+    );
+
+    const pkg = res.data.trackResponse?.shipment?.[0]?.package?.[0];
+    const activities = pkg?.activity ?? [];
+    return activities.map((act) => ({
+      eventCode: act.status?.code ?? act.status?.statusCode ?? 'UNKNOWN',
+      description: act.status?.description ?? '',
+      location: act.location?.address
+        ? [
+            act.location.address.city,
+            act.location.address.stateProvince,
+            act.location.address.country,
+          ]
+            .filter(Boolean)
+            .join(', ') || undefined
+        : undefined,
+      eventAt: this.parseUpsActivityDate(act),
+      raw: act as unknown as Record<string, unknown>,
+    }));
   }
 
   async voidShipment(_request: VoidRequest): Promise<VoidResult> {

@@ -145,3 +145,46 @@ export interface FedexShipmentResponse {
     transactionShipments?: FedexTransactionShipment[];
   };
 }
+
+// ---------- Track API v1 ----------
+
+export interface FedexTrackRequestBody {
+  includeDetailedScans?: boolean;
+  trackingInfo: Array<{
+    trackingNumberInfo: { trackingNumber: string };
+  }>;
+}
+
+export interface FedexScanEvent {
+  date?: string;
+  eventType?: string;
+  eventDescription?: string;
+  scanLocation?: {
+    city?: string;
+    stateOrProvinceCode?: string;
+    countryCode?: string;
+    postalCode?: string;
+  };
+}
+
+export interface FedexLatestStatusDetail {
+  code?: string;
+  derivedCode?: string;
+  description?: string;
+  scanLocation?: FedexScanEvent['scanLocation'];
+}
+
+export interface FedexTrackResult {
+  trackingNumberInfo?: { trackingNumber?: string };
+  latestStatusDetail?: FedexLatestStatusDetail;
+  scanEvents?: FedexScanEvent[];
+}
+
+export interface FedexTrackResponse {
+  output: {
+    completeTrackResults?: Array<{
+      trackingNumber?: string;
+      trackResults?: FedexTrackResult[];
+    }>;
+  };
+}
