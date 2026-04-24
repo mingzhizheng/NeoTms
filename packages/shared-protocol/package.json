@@ -1,0 +1,19 @@
+{
+  "name": "@neotms/shared-protocol",
+  "version": "0.1.0",
+  "description": "WebSocket message schemas shared by NeoTMS and NeoPrint Agent.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.3.1",
+    "typescript": "^5.1.3"
+  }
+}

@@ -4,3 +4,12 @@ dist/
 *.log
 .DS_Store
 coverage/
+
+# workspace — each package has its own build output
+packages/*/dist/
+packages/*/coverage/
+packages/*/.env
+
+# TS incremental build cache
+*.tsbuildinfo
+packages/*/*.tsbuildinfo
