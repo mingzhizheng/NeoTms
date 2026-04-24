@@ -166,6 +166,39 @@ export class FedexAdapter implements CarrierAdapter {
     return null;
   }
 
+  private extractBreakdown(
+    detail: FedexRateResponse['output']['rateReplyDetails'][number],
+  ): { baseAmount?: string; surcharges?: Array<{ code: string; name: string; amount: string }> } {
+    const first = detail.ratedShipmentDetails?.[0];
+    if (!first) return {};
+
+    // Base charge: try shipmentRateDetail first, then top-level field.
+    let baseAmount: string | undefined;
+    if (first.shipmentRateDetail?.totalBaseCharge) {
+      baseAmount = String(first.shipmentRateDetail.totalBaseCharge.amount);
+    } else if (typeof first.totalBaseCharge === 'number') {
+      baseAmount = String(first.totalBaseCharge);
+    } else if (first.totalBaseCharge && typeof first.totalBaseCharge === 'object') {
+      baseAmount = String(first.totalBaseCharge.amount);
+    }
+
+    // Surcharges: prefer the itemized list from shipmentRateDetail.surCharges
+    // (FedEx's canonical location); fall back to detail.surcharges.
+    const raw = first.shipmentRateDetail?.surCharges ?? first.surcharges ?? [];
+    const surcharges = raw
+      .filter((s) => typeof s.amount === 'number' && s.amount !== 0)
+      .map((s) => ({
+        code: (s.surchargeType ?? 'UNKNOWN').toUpperCase(),
+        name: s.description ?? s.surchargeType ?? 'Surcharge',
+        amount: String(s.amount),
+      }));
+
+    return {
+      baseAmount,
+      surcharges: surcharges.length > 0 ? surcharges : undefined,
+    };
+  }
+
   private extractTransitDays(detail: FedexRateResponse['output']['rateReplyDetails'][number]): number | undefined {
     const op = detail.operationalDetail;
     if (!op) return undefined;
@@ -208,6 +241,7 @@ export class FedexAdapter implements CarrierAdapter {
         this.logger.debug(`FedEx skipped service ${detail.serviceType} — no rate`);
         continue;
       }
+      const breakdown = this.extractBreakdown(detail);
       results.push({
         carrier: 'fedex',
         carrierAccountId: request.account.id,
@@ -215,6 +249,8 @@ export class FedexAdapter implements CarrierAdapter {
         rateAmount: money.amount,
         currency: money.currency,
         deliveryDays: this.extractTransitDays(detail),
+        baseAmount: breakdown.baseAmount,
+        surcharges: breakdown.surcharges,
         raw: detail as unknown as Record<string, unknown>,
       });
     }

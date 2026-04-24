@@ -58,6 +58,12 @@ describe('ShipmentsService.ratesMulti', () => {
       emit: jest.fn().mockResolvedValue(undefined),
     } as unknown as WebhooksService;
 
+    const rateCache = {
+      buildKey: jest.fn(() => 'deadbeef'),
+      get: jest.fn().mockResolvedValue(null), // default: always miss
+      set: jest.fn().mockResolvedValue(undefined),
+    };
+
     svc = new ShipmentsService(
       { save: jest.fn(), create: jest.fn(), findOne: jest.fn() } as never,
       { save: quoteRepoSave, create: (x: unknown) => x } as never,
@@ -66,6 +72,7 @@ describe('ShipmentsService.ratesMulti', () => {
       registry as unknown as CarrierRegistry,
       mapper as unknown as CarrierErrorMapper,
       webhooks,
+      rateCache as never,
     );
   });
 

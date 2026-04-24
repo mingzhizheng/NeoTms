@@ -8,6 +8,7 @@ import { AgentsModule } from './modules/agents/agents.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { CarriersModule } from './modules/carriers/carriers.module';
 import { HealthModule } from './modules/health/health.module';
+import { RateCacheModule } from './modules/rate-cache/rate-cache.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
@@ -38,6 +39,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     AgentsModule,
     ApiKeysModule,
     CarriersModule,
+    RateCacheModule,
     ShipmentsModule,
     WebhooksModule,
   ],

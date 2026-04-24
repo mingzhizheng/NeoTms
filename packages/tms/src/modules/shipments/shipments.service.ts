@@ -12,11 +12,18 @@ import { CarrierRegistry } from '../carriers/carrier-registry.service';
 import { TrackingEvent } from '../tracking/entities/tracking-event.entity';
 import { CreateShipmentBodyDto } from './dto/create-shipment.dto';
 import { RateShopDto } from './dto/rate-shop.dto';
-import { RatesDto, RatesErrorEntry, RatesResponse } from './dto/rates.dto';
+import {
+  RatesDto,
+  RatesErrorEntry,
+  RatesResponse,
+  RatesResponseRate,
+} from './dto/rates.dto';
 import { Shipment } from './entities/shipment.entity';
 import { ShipmentQuote } from './entities/shipment-quote.entity';
 import { CarrierErrorMapper } from '../carriers/carrier-error.mapper';
 import { CarrierErrorCode } from '../../common/types/carrier-error.types';
+import { RateCacheService } from '../rate-cache/rate-cache.service';
+import { applyStrategy } from './rate-strategy';
 import { WebhooksService } from '../webhooks/webhooks.service';
 
 @Injectable()
@@ -34,6 +41,7 @@ export class ShipmentsService {
     private readonly carrierRegistry: CarrierRegistry,
     private readonly errorMapper: CarrierErrorMapper,
     private readonly webhooks: WebhooksService,
+    private readonly rateCache: RateCacheService,
   ) {}
 
   private async resolveAccount(
@@ -97,8 +105,9 @@ export class ShipmentsService {
     const targetCarriers = dto.carriers?.length
       ? dto.carriers
       : this.carrierRegistry.listImplemented();
+    const strategy = dto.strategy ?? 'cheapest';
 
-    type Job = { carrier: CarrierCode; account: CarrierAccount };
+    type Job = { carrier: CarrierCode; account: CarrierAccount; cacheKey: string };
     const jobs: Job[] = [];
     const errors: RatesErrorEntry[] = [];
 
@@ -119,12 +128,50 @@ export class ShipmentsService {
         continue;
       }
       for (const account of accounts) {
-        jobs.push({ carrier, account });
+        const cacheKey = this.rateCache.buildKey({
+          carrierAccountId: account.id,
+          parcel: dto.parcel,
+          fromAddress: dto.fromAddress,
+          toAddress: dto.toAddress,
+        });
+        jobs.push({ carrier, account, cacheKey });
       }
     }
 
+    // Pass 1: consult the cache (unless noCache). Jobs that miss or opted-out
+    // fall through to the live fetch pass.
+    const rates: RatesResponseRate[] = [];
+    let cacheHits = 0;
+    const jobsToFetch: Job[] = [];
+
+    if (dto.noCache) {
+      jobsToFetch.push(...jobs);
+    } else {
+      for (const job of jobs) {
+        const hit = await this.rateCache.get(job.cacheKey);
+        if (hit) {
+          cacheHits++;
+          for (const r of hit.rates) {
+            rates.push({
+              carrier: r.carrier,
+              carrierAccountId: r.carrierAccountId,
+              serviceCode: r.serviceCode,
+              rateAmount: r.rateAmount,
+              currency: r.currency,
+              deliveryDays: r.deliveryDays,
+              baseAmount: r.baseAmount,
+              surcharges: r.surcharges,
+            });
+          }
+        } else {
+          jobsToFetch.push(job);
+        }
+      }
+    }
+
+    // Pass 2: live fetch the misses in parallel.
     const outcomes = await Promise.allSettled(
-      jobs.map(({ carrier, account }) =>
+      jobsToFetch.map(({ carrier, account }) =>
         this.carrierRegistry
           .get(carrier)
           .rate({
@@ -137,31 +184,9 @@ export class ShipmentsService {
       ),
     );
 
-    const rates: RatesResponse['rates'] = [];
     outcomes.forEach((outcome, idx) => {
-      const { carrier, account } = jobs[idx];
-      if (outcome.status === 'fulfilled') {
-        for (const r of outcome.value.results) {
-          const numeric = Number(r.rateAmount);
-          if (!Number.isFinite(numeric) || numeric < 0) {
-            errors.push({
-              carrier,
-              carrierAccountId: r.carrierAccountId ?? account.id,
-              errorCode: CarrierErrorCode.INVALID_REQUEST,
-              errorMessage: `承运商返回无效报价 rateAmount=${JSON.stringify(r.rateAmount)} service=${r.serviceCode}`,
-            });
-            continue;
-          }
-          rates.push({
-            carrier: r.carrier,
-            carrierAccountId: r.carrierAccountId ?? account.id,
-            serviceCode: r.serviceCode,
-            rateAmount: r.rateAmount,
-            currency: r.currency,
-            deliveryDays: r.deliveryDays,
-          });
-        }
-      } else {
+      const { carrier, account, cacheKey } = jobsToFetch[idx];
+      if (outcome.status !== 'fulfilled') {
         const mapped = this.errorMapper.map(carrier, outcome.reason);
         errors.push({
           carrier,
@@ -172,13 +197,57 @@ export class ShipmentsService {
         this.logger.warn(
           `ratesMulti: carrier=${carrier} account=${account.id} failed: ${mapped.errorCode} — ${mapped.errorMessage}`,
         );
+        return;
+      }
+
+      const freshRates: RatesResponseRate[] = [];
+      for (const r of outcome.value.results) {
+        const numeric = Number(r.rateAmount);
+        if (!Number.isFinite(numeric) || numeric < 0) {
+          errors.push({
+            carrier,
+            carrierAccountId: r.carrierAccountId ?? account.id,
+            errorCode: CarrierErrorCode.INVALID_REQUEST,
+            errorMessage: `承运商返回无效报价 rateAmount=${JSON.stringify(r.rateAmount)} service=${r.serviceCode}`,
+          });
+          continue;
+        }
+        freshRates.push({
+          carrier: r.carrier,
+          carrierAccountId: r.carrierAccountId ?? account.id,
+          serviceCode: r.serviceCode,
+          rateAmount: r.rateAmount,
+          currency: r.currency,
+          deliveryDays: r.deliveryDays,
+          baseAmount: r.baseAmount,
+          surcharges: r.surcharges,
+        });
+      }
+      rates.push(...freshRates);
+
+      // Warm the cache for this job's bucket (best-effort; don't block response).
+      if (freshRates.length > 0) {
+        this.rateCache
+          .set(cacheKey, carrier, account.id, freshRates)
+          .catch((err) =>
+            this.logger.warn(
+              `rateCache.set failed for ${cacheKey.slice(0, 12)}…: ${err?.message ?? err}`,
+            ),
+          );
       }
     });
 
-    rates.sort((a, b) => Number(a.rateAmount) - Number(b.rateAmount));
+    const sorted = applyStrategy(rates, {
+      strategy,
+      maxTransitDays: dto.maxTransitDays,
+      excludeServices: dto.excludeServices,
+      preferredCarrier: dto.preferredCarrier,
+      weights: dto.weights,
+      // reliabilityProvider wired in a future week when on-time tracking exists
+    });
 
     await this.quoteRepo.save(
-      rates.map((r) =>
+      sorted.map((r) =>
         this.quoteRepo.create({
           shipmentId: null,
           carrier: r.carrier,
@@ -191,7 +260,16 @@ export class ShipmentsService {
       ),
     );
 
-    return { rates, errors };
+    return {
+      rates: sorted,
+      errors,
+      strategy,
+      cache: {
+        hits: cacheHits,
+        misses: jobsToFetch.length,
+        total: jobs.length,
+      },
+    };
   }
 
   async createShipment(dto: CreateShipmentBodyDto) {

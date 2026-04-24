@@ -58,13 +58,25 @@ export interface FedexMoney {
   currency: string;
 }
 
+export interface FedexSurcharge {
+  surchargeType?: string;
+  description?: string;
+  amount?: number;
+  level?: string;
+}
+
 export interface FedexRatedShipmentDetail {
   rateType?: string;
   totalNetCharge: number | FedexMoney;
+  totalBaseCharge?: number | FedexMoney;
+  totalSurcharges?: number | FedexMoney;
   currency?: string;
   shipmentRateDetail?: {
     totalNetCharge?: FedexMoney;
+    totalBaseCharge?: FedexMoney;
+    surCharges?: FedexSurcharge[];
   };
+  surcharges?: FedexSurcharge[];
 }
 
 export interface FedexOperationalDetail {

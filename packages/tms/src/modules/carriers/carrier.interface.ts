@@ -10,6 +10,15 @@ export interface RateRequest {
   toAddress: Address;
 }
 
+export interface RateSurcharge {
+  /** Machine code, e.g. 'RESIDENTIAL', 'DAS', 'FUEL'. Carrier-normalized. */
+  code: string;
+  /** Human-readable label from the carrier, if available. */
+  name: string;
+  /** Decimal string in the same currency as the parent rate. */
+  amount: string;
+}
+
 export interface RateResult {
   carrier: CarrierCode;
   carrierAccountId?: string;
@@ -17,6 +26,11 @@ export interface RateResult {
   rateAmount: string;
   currency: string;
   deliveryDays?: number;
+  /** Base freight charge before surcharges, if the carrier breaks it out. */
+  baseAmount?: string;
+  /** Itemized surcharges (residential, DAS, fuel, etc.); carriers that don't
+   *  expose a breakdown should leave this undefined. */
+  surcharges?: RateSurcharge[];
   errorCode?: CarrierErrorCode;
   errorMessage?: string;
   raw: Record<string, unknown>;

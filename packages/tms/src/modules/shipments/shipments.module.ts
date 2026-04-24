@@ -6,6 +6,7 @@ import { CarriersModule } from '../carriers/carriers.module';
 import { TrackingEvent } from '../tracking/entities/tracking-event.entity';
 import { WebhooksModule } from '../webhooks/webhooks.module';
 import { AgentsModule } from '../agents/agents.module';
+import { RateCacheModule } from '../rate-cache/rate-cache.module';
 import { Shipment } from './entities/shipment.entity';
 import { ShipmentQuote } from './entities/shipment-quote.entity';
 import { ShipmentsAdminController } from './shipments-admin.controller';
@@ -20,6 +21,7 @@ import { ShipmentsService } from './shipments.service';
     CarriersModule,
     WebhooksModule,
     AgentsModule,
+    RateCacheModule,
   ],
   controllers: [ShipmentsController, ShipmentsAdminController],
   providers: [ShipmentsService],
