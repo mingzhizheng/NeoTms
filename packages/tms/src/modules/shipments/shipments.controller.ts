@@ -7,9 +7,14 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/auth/jwt.guard';
+import {
+  BATCH_DEFAULT_CONCURRENCY,
+  BatchShipBodyDto,
+} from './dto/batch-ship.dto';
 import { CreateShipmentBodyDto } from './dto/create-shipment.dto';
 import { RateShopDto } from './dto/rate-shop.dto';
 import { RatesDto } from './dto/rates.dto';
+import { ValidateAddressDto } from './dto/validate-address.dto';
 import { ShipmentsService } from './shipments.service';
 
 @Controller('tms')
@@ -30,6 +35,19 @@ export class ShipmentsController {
   @Post('create-shipment')
   createShipment(@Body() dto: CreateShipmentBodyDto) {
     return this.service.createShipment(dto);
+  }
+
+  @Post('batch-ship')
+  batchShip(@Body() dto: BatchShipBodyDto) {
+    return this.service.batchShip(
+      dto.shipments,
+      dto.concurrency ?? BATCH_DEFAULT_CONCURRENCY,
+    );
+  }
+
+  @Post('validate-address')
+  validateAddress(@Body() dto: ValidateAddressDto) {
+    return this.service.validateAddress(dto);
   }
 
   @Get('track/:trackingNo')

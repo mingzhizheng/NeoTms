@@ -102,6 +102,15 @@ export class Shipment {
   @Column({ name: 'voided_at', type: 'timestamptz', nullable: true })
   voidedAt!: Date | null;
 
+  @Column({ name: 'last_polled_at', type: 'timestamptz', nullable: true })
+  lastPolledAt!: Date | null;
+
+  @Column({ name: 'last_poll_status', type: 'varchar', length: 16, nullable: true })
+  lastPollStatus!: 'ok' | 'error' | 'skipped' | null;
+
+  @Column({ name: 'last_poll_error', type: 'text', nullable: true })
+  lastPollError!: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 

@@ -75,6 +75,49 @@ export interface UspsAccountMetadata {
   mailingDate?: string;
 }
 
+// ---------- Addresses v3 ----------
+
+/**
+ * Response from `GET /addresses/v3/address`. Most fields echo the input
+ * back; USPS corrections appear in `firm`, `streetAddress`, `city`,
+ * `state`, `ZIPCode`, `ZIPPlus4`. `additionalInfo.DPVConfirmation` is the
+ * key delivery confirmation code: Y = deliverable, N = not deliverable,
+ * S = deliverable (secondary unit info missing/bad), D = deliverable with
+ * missing secondary info.
+ */
+export interface UspsAddressResponse {
+  address?: {
+    streetAddress?: string;
+    streetAddressAbbreviation?: string;
+    secondaryAddress?: string;
+    cityAbbreviation?: string;
+    city?: string;
+    state?: string;
+    ZIPCode?: string;
+    ZIPPlus4?: string;
+    urbanization?: string;
+    firm?: string;
+  };
+  additionalInfo?: {
+    deliveryPoint?: string;
+    carrierRoute?: string;
+    DPVConfirmation?: 'Y' | 'N' | 'S' | 'D';
+    DPVCMRA?: 'Y' | 'N';
+    business?: 'Y' | 'N';
+    centralDeliveryPoint?: 'Y' | 'N';
+    vacant?: 'Y' | 'N';
+  };
+  corrections?: Array<{
+    code?: string;
+    text?: string;
+  }>;
+  matches?: unknown[];
+  warnings?: Array<{
+    code?: string;
+    text?: string;
+  }>;
+}
+
 // ---------- Domestic Labels v3 ----------
 
 export interface UspsLabelAddress {

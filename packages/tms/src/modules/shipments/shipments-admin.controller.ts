@@ -15,6 +15,7 @@ import { IsString, Length } from 'class-validator';
 import { JwtAuthGuard } from '../../common/auth/jwt.guard';
 import { AgentDispatcher } from '../agents/agent-dispatcher.service';
 import { ShipmentsService } from './shipments.service';
+import { TrackingPollerService } from './tracking-poller.service';
 
 class PrintShipmentDto {
   @IsString()
@@ -40,7 +41,22 @@ export class ShipmentsAdminController {
   constructor(
     private readonly shipments: ShipmentsService,
     private readonly dispatcher: AgentDispatcher,
+    private readonly poller: TrackingPollerService,
   ) {}
+
+  /**
+   * Manually trigger a tracking-poll run (outside the 30-minute cron tick).
+   * Useful during incident recovery or for integration tests. Body is the
+   * optional runtime overrides: batchSize, concurrency, minStaleMinutes.
+   */
+  @Post('poll-tracking')
+  async runPoll(@Body() opts: {
+    batchSize?: number;
+    concurrency?: number;
+    minStaleMinutes?: number;
+  } = {}) {
+    return this.poller.run(opts);
+  }
 
   @Get(':id/label')
   async downloadLabel(

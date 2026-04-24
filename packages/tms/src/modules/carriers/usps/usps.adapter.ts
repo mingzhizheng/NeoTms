@@ -42,6 +42,7 @@ import {
   UspsLabelRequest,
   UspsTokenResponse,
   UspsTrackingResponse,
+  UspsAddressResponse,
 } from './usps.types';
 import { parseMultipartLabel } from './multipart-label';
 import { Address, LabelFormat } from '../../shipments/entities/shipment.entity';
@@ -456,5 +457,49 @@ export class UspsAdapter implements CarrierAdapter {
 
   async voidShipment(_request: VoidRequest): Promise<VoidResult> {
     throw new NotImplementedException('USPS voidShipment — scheduled for Week 4');
+  }
+
+  /**
+   * USPS Domestic Addresses v3 — normalize + validate a US address.
+   * Returns the raw USPS envelope so callers can inspect `DPVConfirmation`
+   * and `corrections[]` themselves. Throws on 4xx/5xx (handled by axios
+   * interceptor elsewhere).
+   */
+  async validateAddress(
+    account: CarrierAccount,
+    input: {
+      streetAddress: string;
+      secondaryAddress?: string;
+      city?: string;
+      state?: string;
+      ZIPCode?: string;
+      ZIPPlus4?: string;
+      firm?: string;
+      urbanization?: string;
+    },
+  ): Promise<UspsAddressResponse> {
+    const token = await this.getAccessToken(account);
+
+    // USPS requires either (city+state) OR ZIPCode.
+    if (!input.ZIPCode && !(input.city && input.state)) {
+      throw new ServiceUnavailableException(
+        'USPS validateAddress requires either ZIPCode or (city + state)',
+      );
+    }
+
+    const params: Record<string, string> = { streetAddress: input.streetAddress };
+    if (input.secondaryAddress) params.secondaryAddress = input.secondaryAddress;
+    if (input.city) params.city = input.city;
+    if (input.state) params.state = input.state;
+    if (input.ZIPCode) params.ZIPCode = input.ZIPCode;
+    if (input.ZIPPlus4) params.ZIPPlus4 = input.ZIPPlus4;
+    if (input.firm) params.firm = input.firm;
+    if (input.urbanization) params.urbanization = input.urbanization;
+
+    const res = await this.http.get<UspsAddressResponse>('/addresses/v3/address', {
+      params,
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return res.data;
   }
 }

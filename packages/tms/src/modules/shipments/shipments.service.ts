@@ -23,6 +23,12 @@ import { ShipmentQuote } from './entities/shipment-quote.entity';
 import { CarrierErrorMapper } from '../carriers/carrier-error.mapper';
 import { CarrierErrorCode } from '../../common/types/carrier-error.types';
 import { RateCacheService } from '../rate-cache/rate-cache.service';
+import { UspsAdapter } from '../carriers/usps/usps.adapter';
+import {
+  AddressValidationStatus,
+  ValidateAddressDto,
+  ValidateAddressResponse,
+} from './dto/validate-address.dto';
 import { applyStrategy } from './rate-strategy';
 import { WebhooksService } from '../webhooks/webhooks.service';
 
@@ -445,5 +451,125 @@ export class ShipmentsService {
     const shipment = await this.shipmentRepo.findOne({ where: { id: shipmentId } });
     if (!shipment) throw new NotFoundException(`shipment ${shipmentId} 不存在`);
     return shipment;
+  }
+
+  /**
+   * USPS Domestic Addresses v3 — normalize + validate a US address and
+   * classify the result into one of five deliverability buckets. Returns
+   * the raw USPS metadata (DPVConfirmation, business/vacant flags) alongside
+   * a normalized address and any corrections applied by USPS.
+   */
+  async validateAddress(dto: ValidateAddressDto): Promise<ValidateAddressResponse> {
+    const account = await this.accountsService.findActiveByCarrier('usps');
+    if (!account) {
+      throw new BadRequestException('USPS 无可用账号，无法调用地址校验');
+    }
+    const adapter = this.carrierRegistry.get('usps') as unknown as UspsAdapter;
+    const raw = await adapter.validateAddress(account, dto);
+
+    const dpv = raw.additionalInfo?.DPVConfirmation;
+    const corrections = raw.corrections ?? [];
+    const warnings = raw.warnings ?? [];
+
+    let status: AddressValidationStatus;
+    if (dpv === 'Y' && corrections.length === 0) status = 'valid';
+    else if (dpv === 'Y') status = 'valid_with_changes';
+    else if (dpv === 'S' || dpv === 'D') status = 'missing_unit';
+    else if (dpv === 'N') status = 'undeliverable';
+    else status = 'unknown';
+
+    return {
+      status,
+      normalized: {
+        streetAddress: raw.address?.streetAddress,
+        secondaryAddress: raw.address?.secondaryAddress,
+        city: raw.address?.city,
+        state: raw.address?.state,
+        ZIPCode: raw.address?.ZIPCode,
+        ZIPPlus4: raw.address?.ZIPPlus4,
+        firm: raw.address?.firm,
+      },
+      metadata: {
+        dpvConfirmation: dpv,
+        isBusiness: raw.additionalInfo?.business === 'Y',
+        isVacant: raw.additionalInfo?.vacant === 'Y',
+        carrierRoute: raw.additionalInfo?.carrierRoute,
+        deliveryPoint: raw.additionalInfo?.deliveryPoint,
+      },
+      corrections,
+      warnings,
+      carrier: 'usps',
+    };
+  }
+
+  /**
+   * Run N create-shipment requests in parallel with a concurrency cap.
+   * Each item is independent — failure of one does not roll back others.
+   * The returned `results[]` is index-aligned with the input.
+   */
+  async batchShip(
+    items: CreateShipmentBodyDto[],
+    concurrency: number,
+  ): Promise<{
+    total: number;
+    successes: number;
+    failures: number;
+    results: Array<{
+      index: number;
+      externalOrderId?: string | null;
+      success: boolean;
+      shipmentId?: string;
+      trackingNo?: string | null;
+      carrier?: string;
+      serviceCode?: string;
+      rateAmount?: string | null;
+      currency?: string;
+      errorCode?: string;
+      errorMessage?: string;
+    }>;
+  }> {
+    const { concurrentMap } = await import('../../common/util/concurrent-map');
+
+    const results = await concurrentMap(items, concurrency, async (item, idx) => {
+      try {
+        const created = await this.createShipment(item);
+        return {
+          index: idx,
+          externalOrderId: item.externalOrderId,
+          success: true,
+          shipmentId: created.id,
+          trackingNo: created.trackingNo,
+          carrier: created.carrier,
+          serviceCode: created.serviceCode,
+          rateAmount: created.rateAmount,
+          currency: created.currency,
+        };
+      } catch (err) {
+        // Surface mapped carrier errors when we recognise the source carrier;
+        // otherwise fall back to the generic message.
+        const mapped =
+          item.carrier && err instanceof Error
+            ? this.errorMapper.map(item.carrier, err)
+            : null;
+        return {
+          index: idx,
+          externalOrderId: item.externalOrderId,
+          success: false,
+          carrier: item.carrier,
+          serviceCode: item.serviceCode,
+          errorCode: mapped?.errorCode ?? 'UNKNOWN',
+          errorMessage:
+            mapped?.errorMessage ?? (err instanceof Error ? err.message : String(err)),
+        };
+      }
+    });
+
+    const successes = results.filter((r) => r.success).length;
+    return {
+      total: items.length,
+      successes,
+      failures: results.length - successes,
+      results,
+    };
   }
 }

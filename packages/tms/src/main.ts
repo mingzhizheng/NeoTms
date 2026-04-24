@@ -2,6 +2,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { EnvelopeInterceptor } from './common/interceptors/envelope.interceptor';
@@ -16,8 +17,14 @@ function parseCorsOrigins(raw: string | undefined): string[] | true {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
-    bufferLogs: false,
+    bufferLogs: true,
   });
+
+  // Adopt nestjs-pino as the global Logger so every existing
+  // `new Logger(ctx).warn(...)` call inside services is captured as
+  // structured JSON with request correlation when called from a request
+  // scope.
+  app.useLogger(app.get(Logger));
 
   const config = app.get(ConfigService);
   const port = config.get<number>('port') ?? 3939;
@@ -63,11 +70,16 @@ async function bootstrap() {
   }
 
   await app.listen(port);
-  // eslint-disable-next-line no-console
-  console.log(`[neotms] listening on :${port} (docs: /api/docs)`);
+  app
+    .get(Logger)
+    .log(
+      `[neotms] listening on :${port} (docs: /api/docs)`,
+      'Bootstrap',
+    );
 }
 
 bootstrap().catch((err) => {
+  // eslint-disable-next-line no-console
   console.error('[neotms] bootstrap failed', err);
   process.exit(1);
 });
