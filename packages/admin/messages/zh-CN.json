@@ -1,0 +1,170 @@
+{
+  "app": {
+    "name": "NeoTMS 控制台",
+    "footer": "NeoTMS · 多承运商运输平台"
+  },
+  "nav": {
+    "dashboard": "概览",
+    "shipments": "运单",
+    "carriers": "承运商",
+    "apiKeys": "API Keys",
+    "agents": "打印 Agent",
+    "rateCalculator": "比价工具",
+    "logout": "退出登录"
+  },
+  "topbar": {
+    "language": "语言",
+    "theme": "主题",
+    "themeLight": "浅色",
+    "themeDark": "深色",
+    "themeSystem": "跟随系统"
+  },
+  "login": {
+    "title": "登录 NeoTMS 控制台",
+    "subtitle": "粘贴一个由 TMS 共享密钥签发的管理员 JWT。Token 仅保存在浏览器本地。",
+    "tokenLabel": "管理员 JWT",
+    "tokenPlaceholder": "eyJhbGciOiJIUzI1NiIs...",
+    "submit": "继续",
+    "error": "Token 无效或鉴权失败。"
+  },
+  "dashboard": {
+    "title": "概览",
+    "metricsLast24h": "近 24 小时",
+    "shipmentsToday": "今日运单",
+    "shipmentsTotal": "全部运单",
+    "agentsOnline": "在线 Agent",
+    "rateCacheHitRate": "Rate 缓存命中率",
+    "recentShipments": "最近运单"
+  },
+  "shipments": {
+    "title": "运单",
+    "columns": {
+      "trackingNo": "追踪号",
+      "carrier": "承运商",
+      "service": "服务",
+      "status": "状态",
+      "rate": "金额",
+      "createdAt": "创建时间",
+      "actions": "操作"
+    },
+    "filters": {
+      "carrier": "承运商",
+      "status": "状态",
+      "all": "全部"
+    },
+    "actions": {
+      "downloadLabel": "下载面单",
+      "print": "打印",
+      "viewDetail": "详情"
+    },
+    "status": {
+      "created": "已创建",
+      "in_transit": "运输中",
+      "delivered": "已送达",
+      "voided": "已作废"
+    },
+    "empty": "暂无运单。先去 TMS 创建几单看看。"
+  },
+  "carriers": {
+    "title": "承运商账号",
+    "subtitle": "在这里登记 FedEx / UPS / USPS / EasyPost 凭证。凭证以 AES-256-GCM 加密存储在 TMS 数据库。",
+    "newButton": "新建账号",
+    "columns": {
+      "carrier": "承运商",
+      "displayName": "显示名",
+      "providerType": "对接方式",
+      "active": "启用",
+      "createdAt": "创建时间",
+      "actions": "操作"
+    },
+    "form": {
+      "carrier": "承运商",
+      "displayName": "显示名（用于内部识别）",
+      "providerType": "对接方式",
+      "providerDirect": "直连（推荐）",
+      "providerEasypost": "EasyPost 聚合",
+      "credentials": "凭证 JSON",
+      "credentialsHint": "FedEx: {clientId, clientSecret, accountNumber}；UPS / USPS 字段类似，参考 docs/INTEGRATION.md",
+      "save": "保存",
+      "cancel": "取消"
+    },
+    "deleteConfirm": "确定删除这个承运商账号？后续比价/下单都会跳过它。"
+  },
+  "apiKeys": {
+    "title": "API Keys",
+    "subtitle": "这些 key 让外部 WMS 通过 X-Api-Key header 调用 TMS。Raw key 仅在生成时显示一次，TMS 只存哈希。",
+    "newButton": "申请新 Key",
+    "columns": {
+      "name": "名称",
+      "keyPrefix": "前缀",
+      "scopes": "权限",
+      "active": "启用",
+      "lastUsed": "最近使用",
+      "createdAt": "创建时间",
+      "actions": "操作"
+    },
+    "form": {
+      "name": "名称（如 acme-wms-prod）",
+      "scopes": "权限范围（逗号分隔，可选）",
+      "create": "生成",
+      "cancel": "取消"
+    },
+    "secretModal": {
+      "title": "你的新 API Key（仅显示一次）",
+      "subtitle": "立即复制并保存到密钥管理器。关闭后无法再次查看。",
+      "copy": "复制",
+      "copied": "已复制",
+      "done": "我已保存"
+    },
+    "revokeConfirm": "确认吊销？已经在用这个 key 的客户端会立即收到 401。"
+  },
+  "agents": {
+    "title": "打印 Agent",
+    "subtitle": "已注册的 NeoPrint Agent。Agent 通过反向 WebSocket 主动连接 TMS。",
+    "columns": {
+      "name": "名称",
+      "warehouseId": "仓库 ID",
+      "active": "启用",
+      "lastConnected": "最近连接",
+      "lastHeartbeat": "最近心跳",
+      "connectionCount": "连接次数"
+    },
+    "newButton": "注册新 Agent",
+    "empty": "还没有注册任何 Agent。在仓库本机部署 NeoPrint Agent 时会用到生成的 key。"
+  },
+  "rateCalc": {
+    "title": "比价工具",
+    "subtitle": "测试多承运商比价。请求会真实调用对应 carrier API。",
+    "from": "发件地址",
+    "to": "收件地址",
+    "parcel": "包裹",
+    "weight": "重量 (lb)",
+    "length": "长 (in)",
+    "width": "宽 (in)",
+    "height": "高 (in)",
+    "strategy": "排序策略",
+    "strategyOptions": {
+      "cheapest": "最便宜",
+      "fastest": "最快",
+      "weighted": "加权",
+      "preferred_carrier": "指定承运商优先"
+    },
+    "submit": "查询报价",
+    "results": "报价结果",
+    "noResults": "没有可用报价。看下方 errors[] 排查。",
+    "cacheStats": "缓存：命中 {hits} / 实时 {misses} / 共 {total}"
+  },
+  "common": {
+    "loading": "加载中...",
+    "error": "出错了",
+    "retry": "重试",
+    "save": "保存",
+    "cancel": "取消",
+    "delete": "删除",
+    "edit": "编辑",
+    "copy": "复制",
+    "search": "搜索",
+    "yes": "是",
+    "no": "否"
+  }
+}

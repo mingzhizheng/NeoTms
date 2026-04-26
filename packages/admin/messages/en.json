@@ -1,0 +1,170 @@
+{
+  "app": {
+    "name": "NeoTMS Console",
+    "footer": "NeoTMS · Multi-carrier shipping platform"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "shipments": "Shipments",
+    "carriers": "Carriers",
+    "apiKeys": "API Keys",
+    "agents": "Print Agents",
+    "rateCalculator": "Rate Calculator",
+    "logout": "Sign out"
+  },
+  "topbar": {
+    "language": "Language",
+    "theme": "Theme",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystem": "System"
+  },
+  "login": {
+    "title": "Sign in to NeoTMS Console",
+    "subtitle": "Paste an admin JWT signed with the TMS shared secret. Token is stored only in this browser.",
+    "tokenLabel": "Admin JWT",
+    "tokenPlaceholder": "eyJhbGciOiJIUzI1NiIs...",
+    "submit": "Continue",
+    "error": "Token rejected by the server."
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "metricsLast24h": "Last 24 hours",
+    "shipmentsToday": "Shipments today",
+    "shipmentsTotal": "Total shipments",
+    "agentsOnline": "Agents online",
+    "rateCacheHitRate": "Rate cache hit rate",
+    "recentShipments": "Recent shipments"
+  },
+  "shipments": {
+    "title": "Shipments",
+    "columns": {
+      "trackingNo": "Tracking",
+      "carrier": "Carrier",
+      "service": "Service",
+      "status": "Status",
+      "rate": "Amount",
+      "createdAt": "Created",
+      "actions": "Actions"
+    },
+    "filters": {
+      "carrier": "Carrier",
+      "status": "Status",
+      "all": "All"
+    },
+    "actions": {
+      "downloadLabel": "Label",
+      "print": "Print",
+      "viewDetail": "Detail"
+    },
+    "status": {
+      "created": "Created",
+      "in_transit": "In transit",
+      "delivered": "Delivered",
+      "voided": "Voided"
+    },
+    "empty": "No shipments yet. Create one via the TMS API."
+  },
+  "carriers": {
+    "title": "Carrier accounts",
+    "subtitle": "Register FedEx / UPS / USPS / EasyPost credentials. Stored AES-256-GCM-encrypted in the TMS database.",
+    "newButton": "New account",
+    "columns": {
+      "carrier": "Carrier",
+      "displayName": "Display name",
+      "providerType": "Provider type",
+      "active": "Active",
+      "createdAt": "Created",
+      "actions": "Actions"
+    },
+    "form": {
+      "carrier": "Carrier",
+      "displayName": "Display name (internal label)",
+      "providerType": "Provider type",
+      "providerDirect": "Direct (recommended)",
+      "providerEasypost": "EasyPost aggregator",
+      "credentials": "Credentials JSON",
+      "credentialsHint": "FedEx: {clientId, clientSecret, accountNumber}; UPS / USPS similar — see docs/INTEGRATION.md",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "deleteConfirm": "Delete this carrier account? Future rates / shipments will skip it."
+  },
+  "apiKeys": {
+    "title": "API Keys",
+    "subtitle": "Keys that let third-party WMSes call TMS via X-Api-Key. The raw key is shown ONCE; TMS stores only its hash.",
+    "newButton": "Mint new key",
+    "columns": {
+      "name": "Name",
+      "keyPrefix": "Prefix",
+      "scopes": "Scopes",
+      "active": "Active",
+      "lastUsed": "Last used",
+      "createdAt": "Created",
+      "actions": "Actions"
+    },
+    "form": {
+      "name": "Name (e.g. acme-wms-prod)",
+      "scopes": "Scopes (comma-separated, optional)",
+      "create": "Create",
+      "cancel": "Cancel"
+    },
+    "secretModal": {
+      "title": "Your new API key (shown only once)",
+      "subtitle": "Copy it now and store it in your secret manager. After you close this dialog, the key is unrecoverable.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "done": "I've saved it"
+    },
+    "revokeConfirm": "Revoke this key? Any client still using it will start getting 401."
+  },
+  "agents": {
+    "title": "Print agents",
+    "subtitle": "Registered NeoPrint Agents. Agents reverse-tunnel into TMS via WebSocket.",
+    "columns": {
+      "name": "Name",
+      "warehouseId": "Warehouse",
+      "active": "Active",
+      "lastConnected": "Last connect",
+      "lastHeartbeat": "Last heartbeat",
+      "connectionCount": "Sessions"
+    },
+    "newButton": "Register new agent",
+    "empty": "No agents registered yet. Mint one here to get the key for your on-prem NeoPrint."
+  },
+  "rateCalc": {
+    "title": "Rate calculator",
+    "subtitle": "Multi-carrier rate shopping playground. Hits real carrier APIs.",
+    "from": "From address",
+    "to": "To address",
+    "parcel": "Parcel",
+    "weight": "Weight (lb)",
+    "length": "Length (in)",
+    "width": "Width (in)",
+    "height": "Height (in)",
+    "strategy": "Sort strategy",
+    "strategyOptions": {
+      "cheapest": "Cheapest",
+      "fastest": "Fastest",
+      "weighted": "Weighted",
+      "preferred_carrier": "Preferred carrier"
+    },
+    "submit": "Get rates",
+    "results": "Results",
+    "noResults": "No rates available. Inspect the errors[] below.",
+    "cacheStats": "Cache: {hits} hit / {misses} fresh / {total} total"
+  },
+  "common": {
+    "loading": "Loading…",
+    "error": "Error",
+    "retry": "Retry",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "copy": "Copy",
+    "search": "Search",
+    "yes": "Yes",
+    "no": "No"
+  }
+}
